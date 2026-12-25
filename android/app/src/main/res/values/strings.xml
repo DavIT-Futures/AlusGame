@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Alus Game</string>
+    <string name="title_activity_main">Alus Game</string>
+    <string name="package_name">pl.com.davit.alusgame</string>
+    <string name="custom_url_scheme">pl.com.davit.alusgame</string>
+</resources>

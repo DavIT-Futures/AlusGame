@@ -1,0 +1,9 @@
+{
+  "appId": "pl.com.davit.alusgame",
+  "appName": "Alus Game",
+  "webDir": "dist",
+  "backgroundColor": "#16213e",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  }
+}

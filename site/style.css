@@ -1,0 +1,77 @@
+@font-face {
+  font-family: 'Baloo 2';
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/baloo-2-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Baloo 2';
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/baloo-2-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #10183a;
+  color: #e8ecfa;
+  font: 1.125rem/1.6 system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+.wrap { max-width: 60rem; margin: 0 auto; padding: 0 1.5rem; }
+
+h1, h2, h3, .button { font-family: 'Baloo 2', 'Trebuchet MS', sans-serif; font-weight: 700; line-height: 1.1; }
+
+a { color: #7fe3dc; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+.hero {
+  background:
+    radial-gradient(ellipse 75% 9rem at 70% 100%, #2fa37c 98%, transparent),
+    radial-gradient(ellipse 65% 13rem at 15% 100%, #25766b 98%, transparent),
+    linear-gradient(#10183a, #4a3f8f);
+}
+.hero .wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-top: 4rem; }
+.intro { padding-bottom: 15rem; }
+.mascot { width: 20rem; height: auto; margin-bottom: 4rem; flex-shrink: 0; }
+
+h1 { margin: 0; font-size: clamp(3.5rem, 11vw, 6rem); color: #ffd166; }
+.lead { margin: 0.5rem 0 1.75rem; font-size: 1.4rem; color: #fff; }
+.version { margin: 1rem 0 0; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 1rem; }
+.button {
+  padding: 1rem 1.5rem;
+  border: 3px solid #4ecdc4;
+  border-radius: 1.1rem;
+  background: #1c2a55;
+  color: #fff;
+  font-size: 1.25rem;
+  text-align: center;
+  text-decoration: none;
+}
+.button.primary { border-color: #ffd166; background: #ffd166; color: #10183a; }
+.button:hover { filter: brightness(1.1); }
+
+main.wrap { padding-top: 0; padding-bottom: 3rem; }
+section { max-width: 40rem; margin-top: 2.5rem; }
+h2 { margin: 0 0 0.75rem; font-size: 2rem; color: #ffd166; }
+h3 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+main p { margin: 0; }
+ol, ul { margin: 0; padding-left: 1.4rem; }
+li + li { margin-top: 0.4rem; }
+
+footer { background: #0b1129; }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding-top: 1.5rem; padding-bottom: 1.5rem; }
+footer p { margin: 0; }
+
+@media (max-width: 45rem) {
+  .hero .wrap { flex-direction: column; align-items: center; gap: 1.5rem; padding-top: 3rem; text-align: center; }
+  .intro { padding-bottom: 0; }
+  .actions { flex-direction: column; }
+  .mascot { width: 14rem; margin-bottom: 2.5rem; }
+}

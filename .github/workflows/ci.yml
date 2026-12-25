@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  site:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,15 +19,50 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run site
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
-          path: dist
+          path: pages
+
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm run android
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - run: mv android/app/build/outputs/apk/debug/app-debug.apk AlusGame.apk
+      # Nowe wydanie powstaje tylko wtedy, gdy w package.json zmienił się numer wersji.
+      - name: Wydanie z plikiem APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Wydanie $tag już istnieje."
+          else
+            gh release create "$tag" AlusGame.apk --target "$GITHUB_SHA" --title "Alus Game ${tag#v}" \
+              --notes "Pobierz plik AlusGame.apk i otwórz go na telefonie z Androidem 8 lub nowszym."
+          fi
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    # Strona linkuje do najnowszego APK, więc czeka, aż będzie gotowy.
+    needs: [site, android]
     runs-on: ubuntu-latest
     permissions:
       pages: write

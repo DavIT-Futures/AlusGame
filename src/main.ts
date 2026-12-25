@@ -1,16 +1,19 @@
+import '@fontsource/baloo-2/700.css';
 import * as Phaser from 'phaser';
-import { StartScene } from './scenes/StartScene';
+import { TitleScene } from './scenes/TitleScene';
+import { FONT } from './theme';
 
-new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  backgroundColor: '#16213e',
-  // Logiczny rozmiar ekranu. Phaser sam dopasowuje go do telefonu.
-  scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: 720,
-    height: 1280,
-  },
-  scene: [StartScene],
-});
+function start(): void {
+  new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    backgroundColor: '#16213e',
+    // Logiczny rozmiar ekranu. EXPAND dodaje miejsce na wyższych i szerszych ekranach zamiast pasów po bokach.
+    scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
+    scene: [TitleScene],
+  });
+}
+
+// Phaser rysuje napisy raz, więc czcionka (także polskie litery) musi być gotowa wcześniej.
+// Bez niej gra też ma się uruchomić, tylko ze zwykłą czcionką.
+document.fonts.load(`700 100px ${FONT}`, 'Alus ąćęłńóśźż').then(start, start);

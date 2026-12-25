@@ -1,4 +1,5 @@
 node_modules
 dist
+pages
 *.log
 .DS_Store
