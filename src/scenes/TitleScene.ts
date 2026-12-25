@@ -19,6 +19,7 @@ export class TitleScene extends Phaser.Scene {
     this.addTitle();
     this.addMascot();
     this.addFooter();
+    this.addFireworks();
 
     // Po obróceniu lub zmianie rozmiaru okna układamy ekran od nowa.
     const relayout = () => this.scene.restart();
@@ -115,6 +116,46 @@ export class TitleScene extends Phaser.Scene {
         onComplete: () => (jumping = false),
       });
     });
+  }
+
+  /** Dotknięcie nieba albo wzgórz wystrzeliwuje fajerwerk. Pierwszy startuje sam na powitanie. */
+  private addFireworks(): void {
+    const { width, height } = this.scale;
+    this.add
+      .text(width / 2, height * 0.17 + 255, 'Dotknij nieba!', {
+        fontFamily: FONT,
+        fontSize: 52,
+        fontStyle: 'bold',
+        color: COLORS.title,
+      })
+      .setOrigin(0.5);
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, targets: unknown[]) => {
+      if (targets.length === 0) this.launchFirework(pointer.worldX, pointer.worldY);
+    });
+    this.time.delayedCall(900, () => this.launchFirework(width * 0.75, height * 0.4));
+  }
+
+  private launchFirework(x: number, y: number): void {
+    const sparks = 28;
+    const color = Phaser.Utils.Array.GetRandom(COLORS.fireworks);
+    for (let i = 0; i < sparks; i++) {
+      const angle = (i / sparks) * Math.PI * 2;
+      const distance = Phaser.Math.Between(140, 300);
+      const spark = this.add.star(x, y, 5, 15, 34, i % 3 ? color : 0xffffff);
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * distance,
+        // Iskry na końcu lekko opadają.
+        y: y + Math.sin(angle) * distance + 60,
+        angle: 180,
+        scale: { from: 1, to: 0.3, ease: 'Quad.easeIn' },
+        alpha: { from: 1, to: 0, ease: 'Cubic.easeIn' },
+        duration: Phaser.Math.Between(800, 1300),
+        ease: 'Quad.easeOut',
+        onComplete: () => spark.destroy(),
+      });
+    }
   }
 
   private addFooter(): void {
