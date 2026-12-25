@@ -26,8 +26,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Klucz przychodzi z sekretu ANDROID_KEYSTORE na GitHubie. Hasło nie jest tajne, bo chroni tylko plik klucza.
+    def keystorePath = System.getenv('ANDROID_KEYSTORE_FILE')
+    if (keystorePath) {
+        signingConfigs {
+            release {
+                storeFile = file(keystorePath)
+                storePassword = 'alusgame'
+                keyAlias = 'alusgame'
+                keyPassword = 'alusgame'
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystorePath) signingConfig = signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

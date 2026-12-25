@@ -42,15 +42,27 @@ jobs:
           cache: gradle
       - run: npm ci
       - run: npm run android
-      - run: ./gradlew assembleDebug
+      # Każda wersja musi mieć ten sam podpis, inaczej Android nie zainstaluje jej na poprzednią.
+      - name: Klucz do podpisywania
+        if: github.ref == 'refs/heads/main'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::error::Brakuje sekretu ANDROID_KEYSTORE w ustawieniach repo."
+            exit 1
+          fi
+          base64 --decode --ignore-garbage <<< "$ANDROID_KEYSTORE" > "$RUNNER_TEMP/alusgame.p12"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/alusgame.p12" >> "$GITHUB_ENV"
+      - run: ./gradlew assembleRelease
         working-directory: android
-      - run: mv android/app/build/outputs/apk/debug/app-debug.apk AlusGame.apk
       # Nowe wydanie powstaje tylko wtedy, gdy w package.json zmienił się numer wersji.
       - name: Wydanie z plikiem APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mv android/app/build/outputs/apk/release/app-release.apk AlusGame.apk
           tag="v$(node -p "require('./package.json').version")"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Wydanie $tag już istnieje."

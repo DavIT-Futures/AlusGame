@@ -2,9 +2,10 @@ import '@fontsource/baloo-2/700.css';
 import * as Phaser from 'phaser';
 import { TitleScene } from './scenes/TitleScene';
 import { FONT } from './theme';
+import { watchForUpdates } from './updates';
 
 function start(): void {
-  new Phaser.Game({
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
     backgroundColor: '#16213e',
@@ -12,6 +13,7 @@ function start(): void {
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
     scene: [TitleScene],
   });
+  watchForUpdates((update) => game.registry.set('update', update));
 }
 
 // Phaser rysuje napisy raz, więc czcionka (także polskie litery) musi być gotowa wcześniej.
