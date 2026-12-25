@@ -1,7 +1,11 @@
-// Składa stronę projektu w folderze `pages`: opis w katalogu głównym, a aplikacja w `graj/`.
-import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// Składa stronę projektu w folderze `pages`: opis w katalogu głównym, aplikacja w `graj/`,
+// a w `aktualizacja/` paczka, którą aplikacja na Androida pobiera, żeby się zaktualizować.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const { version, nativeVersion } = JSON.parse(readFileSync('package.json', 'utf8'));
 
 rmSync('pages', { recursive: true, force: true });
 cpSync('site', 'pages', { recursive: true });
@@ -14,3 +18,10 @@ for (const subset of ['latin', 'latin-ext']) {
 
 const html = readFileSync('site/index.html', 'utf8');
 writeFileSync('pages/index.html', html.replaceAll('{{version}}', version));
+
+mkdirSync('pages/aktualizacja');
+const bundle = `alusgame-${version}.zip`;
+const bundlePath = resolve('pages/aktualizacja', bundle);
+execFileSync('zip', ['-qr', bundlePath, '.'], { cwd: 'dist' });
+const checksum = createHash('sha256').update(readFileSync(bundlePath)).digest('hex');
+writeFileSync('pages/aktualizacja/latest.json', JSON.stringify({ version, nativeVersion, url: bundle, checksum }));

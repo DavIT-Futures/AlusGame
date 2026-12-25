@@ -31,4 +31,12 @@ npm run dev
 2. Dopisz zmiany w sekcji „Co nowego" w `site/index.html`.
 3. Wyślij zmiany na `main`. GitHub sam zbuduje APK, utworzy wydanie i opublikuje stronę.
 
+## Aktualizacje na Androidzie
+
+Aplikacja przy starcie sprawdza `aktualizacja/latest.json` na stronie projektu i sama pobiera nową wersję gry. Nie trzeba wtedy instalować APK.
+
+Wyjątkiem są zmiany w części androidowej, na przykład nowa wtyczka Capacitora. Trzeba wtedy zwiększyć `nativeVersion` w `package.json`, a aplikacja pokaże przycisk do pobrania nowego APK.
+
+APK podpisuje klucz z sekretu `ANDROID_KEYSTORE` w ustawieniach repo.
+
 Projekt używa [Phaser](https://phaser.io), TypeScript i [Capacitor](https://capacitorjs.com).

@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { version } from '../../package.json';
 import { PROJECT_URL, PUBLISHER_URL } from '../links';
 import { COLORS, FONT } from '../theme';
+import { confirmStarted, type Update } from '../updates';
 
 /** Ekran tytułowy. Tu pojawi się wybór gier. */
 export class TitleScene extends Phaser.Scene {
@@ -22,7 +23,15 @@ export class TitleScene extends Phaser.Scene {
     // Po obróceniu lub zmianie rozmiaru okna układamy ekran od nowa.
     const relayout = () => this.scene.restart();
     this.scale.on(Phaser.Scale.Events.RESIZE, relayout);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, relayout));
+    this.registry.events.on('setdata', relayout);
+    this.registry.events.on('changedata-update', relayout);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, relayout);
+      this.registry.events.off('setdata', relayout);
+      this.registry.events.off('changedata-update', relayout);
+    });
+
+    confirmStarted();
   }
 
   private drawBackground(): void {
@@ -110,8 +119,15 @@ export class TitleScene extends Phaser.Scene {
 
   private addFooter(): void {
     const { width, height } = this.scale;
-    this.addLink(width / 2 - 245, height - 320, 'Strona projektu', PROJECT_URL);
-    this.addLink(width / 2 + 245, height - 320, 'DavIT Futures', PUBLISHER_URL);
+    const open = (url: string) => () => window.open(url, '_blank', 'noopener');
+    this.addButton(width / 2 - 245, height - 320, 460, 'Strona projektu', open(PROJECT_URL));
+    this.addButton(width / 2 + 245, height - 320, 460, 'DavIT Futures', open(PUBLISHER_URL));
+
+    const update = this.registry.get('update') as Update | undefined;
+    if (update) {
+      this.addButton(width / 2, height - 165, 950, `Jest nowa wersja ${update.version}! Dotknij`, update.apply);
+      return;
+    }
     this.add
       .text(width / 2, height - 190, `Wersja ${version}`, {
         fontFamily: FONT,
@@ -122,8 +138,7 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5);
   }
 
-  private addLink(x: number, y: number, label: string, url: string): void {
-    const width = 460;
+  private addButton(x: number, y: number, width: number, label: string, onPress: () => void): void {
     const height = 130;
     const background = this.add
       .graphics()
@@ -139,10 +154,10 @@ export class TitleScene extends Phaser.Scene {
     button.on('pointerdown', () => button.setScale(0.95));
     button.on('pointerout', () => button.setScale(1));
     button.on('pointerup', () => {
-      // Otwieramy link tylko wtedy, gdy dotknięcie zaczęło się na tym przycisku.
+      // Przycisk działa tylko wtedy, gdy dotknięcie zaczęło się na tym przycisku.
       if (button.scale === 1) return;
       button.setScale(1);
-      window.open(url, '_blank', 'noopener');
+      onPress();
     });
   }
 }

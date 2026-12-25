@@ -2,8 +2,15 @@
   "appId": "pl.com.davit.alusgame",
   "appName": "Alus Game",
   "webDir": "dist",
-  "backgroundColor": "#16213e",
+  "backgroundColor": "#10183a",
   "plugins": {
-    "SystemBars": { "style": "DARK" }
+    "SystemBars": {
+      "style": "DARK"
+    },
+    "LiveUpdate": {
+      "readyTimeout": 15000,
+      "autoBlockRolledBackBundles": true,
+      "autoDeleteBundles": true
+    }
   }
 }
