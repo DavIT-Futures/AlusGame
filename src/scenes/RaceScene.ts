@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { keepScreenOn } from '../keepScreenOn';
 import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, TEMPO, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { buzz, sound } from '../racing/sound';
@@ -62,29 +63,6 @@ interface CarImage {
   /** Wysokość z poprzedniej klatki i różnica, którą auto łagodnie nadrabia po wjechaniu na próg. */
   z: number;
   jolt: number;
-}
-
-/** Ekran nie gaśnie w czasie wyścigu, nawet gdy gracz długo jedzie prosto. Zwraca funkcję, która to kończy. */
-function keepScreenOn(): () => void {
-  let lock: WakeLockSentinel | undefined;
-  let over = false;
-  const ask = async () => {
-    if (document.hidden || over) return;
-    try {
-      lock = await navigator.wakeLock?.request('screen');
-      if (over) void lock?.release();
-    } catch {
-      // Telefon może odmówić, na przykład przy słabej baterii.
-    }
-  };
-  // Po wyjściu z gry blokada znika sama, więc po powrocie prosimy o nową.
-  document.addEventListener('visibilitychange', ask);
-  void ask();
-  return () => {
-    over = true;
-    document.removeEventListener('visibilitychange', ask);
-    void lock?.release();
-  };
 }
 
 /** Rysuje wyścig. Zasady jazdy są w racing/world.ts, a liczniki i przyciski w HudScene. */

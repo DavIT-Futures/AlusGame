@@ -39,7 +39,7 @@ export class ModeScene extends Phaser.Scene {
     );
     const half = { ...big, fontSize: 60 };
     addButton(this, x - 220, height * 0.67, 420, 'Jeden telefon', start('duel', 'duel'), half);
-    addButton(this, x + 220, height * 0.67, 420, 'Internet', start('online', 'online'), half);
+    addButton(this, x + 220, height * 0.67, 420, 'Dwa telefony', start('online', 'online'), half);
     addText(this, x, height * 0.67 + 140, 'Gra we dwóch', 50);
     addButton(this, x, height * 0.85, 860, 'Edytor tras', () => this.scene.start('editor'), { height: 160, fontSize: 76 });
     addText(this, x, height * 0.85 + 125, 'Narysuj własną trasę', 50);

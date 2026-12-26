@@ -1,23 +1,28 @@
 import * as Phaser from 'phaser';
-import type { DataConnection, Peer, PeerOptions } from 'peerjs';
 import { version } from '../../package.json';
 import { CARS, type CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { chosenCar, chosenLevel, chosenTrack, progress, TEMPO, type Settings } from '../racing/progress';
 import { TRACKS } from '../racing/track';
 import type { Ending } from '../racing/world';
+import { isRoomCode, Relay } from './relay';
 
 /**
- * Pokój do gry przez internet. Serwer PeerJS tylko poznaje ze sobą dwa telefony, a dane wyścigu idą prosto między nimi.
+ * Pokój do gry przez internet. Wiadomości między telefonami podaje serwer z relay.ts.
  * Nie ma kont, imion ani czatu: telefony wysyłają tylko auto, trasę i to, co dzieje się w wyścigu.
  */
 
 export const CODE_LENGTH = 5;
-const PREFIX = 'alusgame-wyscigi-';
-const CONNECT_MS = 20_000;
+/** Tyle gość czeka, aż założyciel pokoju odpowie. */
+const ANSWER_MS = 15_000;
+const KNOCK_MS = 1000;
 /** Po takiej ciszy uznajemy, że drugi telefon zniknął. */
 const SILENCE_MS = 12_000;
 const PING_MS = 2000;
+
+const NO_INTERNET = 'Nie ma połączenia z internetem.\nSpróbuj jeszcze raz.';
+const NO_ANSWER = 'Ten pokój nie odpowiada.\nSprawdźcie kod. Telefon z kodem\nmusi mieć włączony ekran.';
+const FRIEND_LOST = 'Połączenie z drugim\ngraczem się urwało.';
 
 /** Wyścig ustalony przez tego, kto założył pokój. */
 export interface RaceSetup {
@@ -33,12 +38,14 @@ export type RaceMessage =
   | { kind: 'quit' };
 
 type Message =
-  | { kind: 'hello'; version: string; car: string; color: string }
+  /** Gość z knock prosi założyciela o odpowiedź. */
+  | { kind: 'hello'; version: string; car: string; color: string; knock?: boolean }
   | { kind: 'setup' | 'start'; setup: RaceSetup }
-  | { kind: 'ping' }
+  | { kind: 'ping' | 'full' | 'bye' }
   | RaceMessage;
 
-export type RoomStatus = 'off' | 'opening' | 'waiting' | 'joining' | 'ready' | 'failed';
+/** joining to łączenie z serwerem, a knocking to czekanie na odpowiedź założyciela. */
+export type RoomStatus = 'off' | 'opening' | 'waiting' | 'joining' | 'knocking' | 'ready' | 'failed';
 
 interface RoomEvents {
   /** Zmienił się stan pokoju, auto drugiego gracza albo wybrana trasa. */
@@ -60,8 +67,10 @@ class Room {
   startedAt = 0;
   /** Wygrane moje i drugiego gracza. */
   wins: [number, number] = [0, 0];
-  private peer: Peer | null = null;
-  private link: DataConnection | null = null;
+  private relay: Relay | null = null;
+  /** Losowy podpis tego telefonu i drugiego, żeby nie słuchać kogoś spoza pokoju. */
+  private me = '';
+  private other = '';
   private timers: ReturnType<typeof setTimeout>[] = [];
   private lastHeard = 0;
   /** Rośnie przy każdym nowym pokoju. Spóźnione zdarzenia ze starego są pomijane. */
@@ -81,39 +90,34 @@ class Room {
       level: chosenLevel().id,
       tempo: progress.tempo,
     };
-    const code = Array.from({ length: CODE_LENGTH }, () => Math.floor(Math.random() * 10)).join('');
-    const peer = await this.open(visit, PREFIX + code);
-    if (!peer) return;
-    peer.on('open', () => {
-      if (visit !== this.visit || this.status !== 'opening') return;
-      this.code = code;
-      this.change('waiting');
-    });
-    peer.on('connection', (link) => {
-      // W pokoju jest miejsce dla jednej osoby.
-      if (visit !== this.visit || this.link) link.on('open', () => link.close());
-      else this.attach(visit, link);
-    });
+    const relay = await this.connect(visit);
+    if (!relay) return;
+    this.code = String(relay.server) + Array.from({ length: CODE_LENGTH - 1 }, () => Math.floor(Math.random() * 10)).join('');
+    if (await this.listen(visit, relay)) this.change('waiting');
   }
 
   async join(code: string): Promise<void> {
     const visit = this.reset('joining');
     this.isHost = false;
     this.code = code;
-    const peer = await this.open(visit);
-    if (!peer) return;
-    peer.on('open', () => {
-      if (visit === this.visit && !this.link) this.attach(visit, peer.connect(PREFIX + code, { reliable: true, serialization: 'json' }));
-    });
-    this.timers.push(setTimeout(() => this.status === 'joining' && this.fail('Nie udało się połączyć telefonów.\nSpróbujcie na tym samym Wi-Fi.'), CONNECT_MS));
+    if (!isRoomCode(code)) return this.fail(NO_ANSWER);
+    const relay = await this.connect(visit, Number(code[0]));
+    if (!relay || !(await this.listen(visit, relay))) return;
+    this.change('knocking');
+    const knock = () => this.status === 'knocking' && this.sendCar(true);
+    knock();
+    this.timers.push(setInterval(knock, KNOCK_MS));
+    this.timers.push(setTimeout(() => this.status === 'knocking' && this.fail(NO_ANSWER), ANSWER_MS));
   }
 
   leave(): void {
-    if (this.status !== 'off') this.reset('off');
+    if (this.status === 'off') return;
+    this.send({ kind: 'bye' });
+    this.reset('off');
   }
 
   send(message: Message): void {
-    if (this.link?.open) void this.link.send(message);
+    if (this.friend || this.status === 'knocking') this.post(message, this.other);
   }
 
   /** Założyciel zmienia trasę lub poziom, a drugi telefon od razu to widzi. */
@@ -131,9 +135,20 @@ class Room {
   }
 
   /** Mówi drugiemu telefonowi, jakim autem jadę. */
-  sendCar(): void {
+  sendCar(knock = false): void {
     const { id, color } = chosenCar();
-    this.send({ kind: 'hello', version, car: id, color });
+    this.send({ kind: 'hello', version, car: id, color, knock });
+  }
+
+  private post(message: Message, to: string): void {
+    this.relay?.send(this.code, this.isHost ? 'guest' : 'host', { ...message, from: this.me, to }, message.kind === 'cars' || message.kind === 'ping');
+  }
+
+  /** Odpowiedź założyciela dla gościa. */
+  private welcome(): void {
+    const { id, color } = chosenCar();
+    this.post({ kind: 'hello', version, car: id, color }, this.other);
+    this.post({ kind: 'setup', setup: this.setup }, this.other);
   }
 
   private begin(): void {
@@ -145,10 +160,10 @@ class Room {
     this.visit++;
     for (const timer of this.timers) clearTimeout(timer);
     this.timers = [];
-    this.link?.close();
-    this.peer?.destroy();
-    this.link = null;
-    this.peer = null;
+    this.relay?.close();
+    this.relay = null;
+    this.me = Math.random().toString(36).slice(2);
+    this.other = '';
     this.friend = null;
     this.code = '';
     this.wins = [0, 0];
@@ -167,80 +182,81 @@ class Room {
     this.events.emit('change');
   }
 
-  private async open(visit: number, id?: string): Promise<Peer | null> {
+  private async connect(visit: number, server?: number): Promise<Relay | null> {
     try {
-      // Biblioteka wczytuje się dopiero wtedy, gdy ktoś chce grać przez internet.
-      const { Peer } = await import('peerjs');
-      if (visit !== this.visit) return null;
-      const options = testServer();
-      const peer = id ? new Peer(id, options) : new Peer(options);
-      this.peer = peer;
-      peer.on('error', ({ type }) => {
-        if (visit !== this.visit) return;
-        // Ktoś już ma ten kod, więc losujemy następny.
-        if (type === 'unavailable-id') void this.host();
-        else if (type === 'peer-unavailable') this.fail('Nie ma takiego pokoju.\nSprawdź kod.');
-        // Połączone telefony nie potrzebują już serwera.
-        else if (this.status !== 'ready') this.fail('Nie ma połączenia z internetem.\nSpróbuj jeszcze raz.');
-      });
-      peer.on('disconnected', () => {
-        if (visit === this.visit && this.status === 'waiting' && !peer.destroyed) peer.reconnect();
-      });
-      return peer;
+      const relay = await Relay.open(server);
+      if (visit === this.visit) return (this.relay = relay);
+      relay.close();
     } catch {
-      if (visit === this.visit) this.fail('Nie ma połączenia z internetem.\nSpróbuj jeszcze raz.');
-      return null;
+      if (visit === this.visit) this.fail(NO_INTERNET);
+    }
+    return null;
+  }
+
+  private async listen(visit: number, relay: Relay): Promise<boolean> {
+    try {
+      await relay.listen(this.code, this.isHost ? 'host' : 'guest', (data) => visit === this.visit && this.sort(data));
+      return visit === this.visit;
+    } catch {
+      if (visit === this.visit) this.fail(NO_INTERNET);
+      return false;
     }
   }
 
-  private attach(visit: number, link: DataConnection): void {
-    this.link = link;
-    const isCurrent = () => visit === this.visit && link === this.link;
-    const lost = () => {
-      if (!isCurrent()) return;
-      if (this.friend) this.fail('Połączenie z drugim\ngraczem się urwało.');
-      // Ktoś próbował dołączyć i mu się nie udało. Pokój czeka dalej.
-      else if (this.isHost) this.link = null;
-      else this.fail('Nie udało się połączyć telefonów.\nSpróbujcie na tym samym Wi-Fi.');
-    };
-    link.on('open', () => {
-      if (!isCurrent()) return;
-      this.lastHeard = Date.now();
-      this.sendCar();
-      if (this.isHost) this.send({ kind: 'setup', setup: this.setup });
-    });
-    link.on('data', (data) => {
-      if (!isCurrent()) return;
-      this.lastHeard = Date.now();
-      this.receive(data);
-    });
-    link.on('close', lost);
-    link.on('error', lost);
+  /** Oddziela wiadomości drugiego gracza od reszty, a nowego gościa wpuszcza, jeśli jest miejsce. */
+  private sort(data: unknown): void {
+    if (typeof data !== 'object' || data === null) return;
+    const message = data as Partial<Record<string, unknown>>;
+    const { from, to } = message;
+    if (typeof from !== 'string' || (to !== this.me && to !== '')) return;
+    if (this.other && from !== this.other) {
+      if (this.isHost && message.knock === true) this.post({ kind: 'full' }, from);
+      return;
+    }
+    if (message.kind === 'hello') {
+      if (!this.other) this.watch();
+      this.other = from;
+    } else if (!this.other && message.kind !== 'full') {
+      return;
+    }
     this.lastHeard = Date.now();
-    const ping = setInterval(() => {
-      if (!isCurrent()) return clearInterval(ping);
-      this.send({ kind: 'ping' });
-      if (Date.now() - this.lastHeard > (this.friend ? SILENCE_MS : CONNECT_MS)) lost();
-    }, PING_MS);
-    this.timers.push(ping);
+    this.receive(message);
+  }
+
+  /** Pilnuje, czy drugi telefon jeszcze się odzywa. */
+  private watch(): void {
+    this.lastHeard = Date.now();
+    this.timers.push(
+      setInterval(() => {
+        this.send({ kind: 'ping' });
+        if (Date.now() - this.lastHeard > SILENCE_MS) this.fail(FRIEND_LOST);
+      }, PING_MS),
+    );
   }
 
   /** Dane z drugiego telefonu mogą być dowolne, więc przyjmujemy tylko to, co znamy. */
-  private receive(data: unknown): void {
-    if (typeof data !== 'object' || data === null) return;
-    const message = data as Partial<Record<string, unknown>>;
+  private receive(message: Partial<Record<string, unknown>>): void {
     switch (message.kind) {
       case 'hello': {
         if (message.version !== version) {
+          // Gość też musi się dowiedzieć, dlaczego nie wszedł.
+          if (message.knock === true) this.welcome();
           this.fail('Macie różne wersje gry.\nZaktualizujcie ją na obu telefonach.');
           return;
         }
         const car = CARS.find(({ id }) => id === message.car) ?? CARS[0]!;
         const color = typeof message.color === 'string' && /^#[0-9a-f]{6}$/i.test(message.color) ? message.color : car.color;
         this.friend = { ...car, color };
+        if (message.knock === true) this.welcome();
         this.change('ready');
         return;
       }
+      case 'full':
+        this.fail('W tym pokoju jest już\ndwóch graczy.');
+        return;
+      case 'bye':
+        this.fail(FRIEND_LOST);
+        return;
       case 'setup':
       case 'start': {
         const setup = readSetup(message.setup);
@@ -271,12 +287,6 @@ function readSetup(data: unknown): RaceSetup | null {
   const { track, level, tempo } = data as Partial<RaceSetup>;
   if (!TRACKS.some(({ id }) => id === track) || !LEVELS.some(({ id }) => id === level) || !tempo || !Object.hasOwn(TEMPO, tempo)) return null;
   return { track: track!, level: level!, tempo };
-}
-
-/** W testach zamiast publicznego serwera PeerJS działa lokalny, na przykład VITE_PEER_PORT=9000. */
-function testServer(): PeerOptions {
-  const port = import.meta.env.VITE_PEER_PORT as string | undefined;
-  return port ? { host: 'localhost', port: Number(port), path: '/' } : {};
 }
 
 export const room = new Room();

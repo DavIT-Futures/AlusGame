@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
+import { version } from '../../package.json';
 import { t } from '../i18n';
+import { keepScreenOn } from '../keepScreenOn';
 import { CODE_LENGTH, room } from '../online/room';
 import { addCarView, addTurntable } from '../racing/carView';
 import { CARS, type CarSpec } from '../racing/cars';
@@ -28,7 +30,7 @@ export class OnlineScene extends Phaser.Scene {
     const x = width / 2;
     addBackground(this);
     addButton(this, x - 400, 85, 220, 'Wróć', () => this.back(), { height: 110 });
-    addText(this, x + 60, 90, 'Przez internet', 92, { color: COLORS.title });
+    addText(this, x + 60, 90, 'Dwa telefony', 92, { color: COLORS.title });
 
     const middle = height / 2;
     switch (room.status) {
@@ -44,7 +46,10 @@ export class OnlineScene extends Phaser.Scene {
         break;
       case 'opening':
       case 'joining':
-        this.addWaiting(x, middle, 'Łączę');
+        this.addWaiting(x, middle, 'Łączę z internetem');
+        break;
+      case 'knocking':
+        this.addWaiting(x, middle, 'Szukam pokoju');
         break;
       case 'failed':
         addText(this, x, middle - 200, room.problem, 64);
@@ -54,8 +59,11 @@ export class OnlineScene extends Phaser.Scene {
         this.addLobby(x);
     }
 
+    addText(this, x, height - 60, t('Wersja {version}', { version }), 40);
     room.on(this, 'change', () => this.scene.restart());
     room.on(this, 'start', () => this.scene.start('race'));
+    // Gdy ekran zgaśnie, telefon przestaje czekać na drugiego gracza.
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, keepScreenOn());
     restartOnResize(this);
   }
 
@@ -67,7 +75,7 @@ export class OnlineScene extends Phaser.Scene {
   }
 
   private addMenu(x: number, middle: number): void {
-    addText(this, x, middle - 720, 'Dwa telefony, jeden wyścig', 56);
+    addText(this, x, middle - 720, 'Oba telefony muszą mieć internet', 50);
     addTurntable(this, x, middle - 430, chosenCar(), 3);
     addText(this, x, middle - 190, t(chosenModel().name), 64);
     addArrow(this, x - 400, middle - 430, -1, () => this.changeCar(-1));
