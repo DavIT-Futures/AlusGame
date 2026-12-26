@@ -3,12 +3,20 @@ import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
 import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
-import { HOT, LAPS, type Car, type World } from '../racing/world';
+import { HOT, LAPS, RELOAD, type Car, type Weapon, type World } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
 
 export type Pedal = 'left' | 'right' | 'brake';
+
+/** Okrągły przycisk rakiety albo oleju. Cień na nim pokazuje, ile jeszcze trzeba poczekać. */
+export interface WeaponButton {
+  weapon: Weapon;
+  area: Phaser.Geom.Circle;
+  box: Phaser.GameObjects.Container;
+  shade: Phaser.GameObjects.Graphics;
+}
 
 /** Co gra ma teraz do powiedzenia kierowcy tego auta. */
 export function carMessage(world: World, car: Car): string {
@@ -25,6 +33,7 @@ export function carMessage(world: World, car: Car): string {
 export class HudScene extends Phaser.Scene {
   protected race!: RaceScene;
   private pedals: { pedal: Pedal; area: Phaser.Geom.Rectangle; image: Phaser.GameObjects.Container }[] = [];
+  private weapons: WeaponButton[] = [];
   protected keys: Record<string, Phaser.Input.Keyboard.Key> = {};
   private place!: Phaser.GameObjects.Text;
   private lap!: Phaser.GameObjects.Text;
@@ -54,11 +63,12 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.race = this.scene.get('race') as RaceScene;
     this.pedals = [];
+    this.weapons = [];
     this.hotUntil = 0;
     this.shownLap = this.race.world.lap(this.race.world.player);
     this.lastLapUntil = 0;
     this.help = null;
-    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
+    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,UP,ENTER,A,D,S,W,E') ?? {}) as typeof this.keys;
 
     this.addGauges();
     restartOnResize(this);
@@ -86,7 +96,7 @@ export class HudScene extends Phaser.Scene {
   /** Przy pierwszych wyścigach podpowiadamy, co jest czym. */
   protected addFirstHelp(): void {
     const isFirst = Object.keys(progress.best).length === 0;
-    if (this.race.world.time < 0 && isFirst && !this.scene.isPaused('race')) this.help = this.addHelp(this.scale.height - 730);
+    if (this.race.world.time < 0 && isFirst && !this.scene.isPaused('race')) this.help = this.addHelp(this.scale.height - 1040);
   }
 
   override update(): void {
@@ -135,13 +145,13 @@ export class HudScene extends Phaser.Scene {
   private addHelp(top: number): Phaser.GameObjects.Container {
     const { width } = this.scale;
     const box = this.add.container(width / 2, top, [
-      this.add.graphics().fillStyle(COLORS.skyTop, 0.85).fillRoundedRect(-510, 0, 1020, 310, 40),
+      this.add.graphics().fillStyle(COLORS.skyTop, 0.85).fillRoundedRect(-510, 0, 1020, 405, 40),
       addText(this, 0, 55, 'Auto jedzie samo. Skręcaj strzałkami.', 48, { color: COLORS.title }),
     ]);
-    [['fuel', 'Dolewa paliwa'], ['repair', 'Naprawia auto'], ['coin', 'Na auta i tuning'], ['heat', 'Pilnuj temperatury']].forEach(([icon, text], i) => {
+    [['fuel', 'Dolewa paliwa'], ['repair', 'Naprawia auto'], ['coin', 'Na auta i tuning'], ['heat', 'Pilnuj temperatury'], ['rocket', 'Goni pierwszego'], ['oil', 'Zostaje za tobą']].forEach(([icon, text], i) => {
       const x = i % 2 ? 10 : -480;
-      const y = i < 2 ? 145 : 240;
-      box.add([this.add.image(x + 40, y, `item-${icon}`).setScale(0.68), addText(this, x + 95, y + 3, text!, 42).setOrigin(0, 0.5)]);
+      const y = 145 + Math.floor(i / 2) * 95;
+      box.add([this.add.image(x + 40, y, `item-${icon}`).setScale(icon === 'oil' ? 0.5 : 0.68), addText(this, x + 95, y + 3, text!, 42).setOrigin(0, 0.5)]);
     });
     return box;
   }
@@ -263,6 +273,29 @@ export class HudScene extends Phaser.Scene {
     add('left', 28, 340, COLORS.button);
     add('brake', width / 2 - 130, 260, 0xc0392b);
     add('right', width - 368, 340, COLORS.button);
+    this.weapons = [this.addWeapon('oil', 135, y - 165, 100), this.addWeapon('rocket', width - 135, y - 165, 100)];
+  }
+
+  protected addWeapon(weapon: Weapon, x: number, y: number, radius: number): WeaponButton {
+    const back = this.add.graphics().fillStyle(weapon === 'rocket' ? 0xc0392b : 0x7b5cff, 0.8).fillCircle(0, 0, radius).lineStyle(6, 0xffffff, 0.8).strokeCircle(0, 0, radius);
+    const icon = this.add.image(0, 0, `item-${weapon}`).setDisplaySize(radius * 1.45, radius * 1.45);
+    const shade = this.add.graphics();
+    return { weapon, area: new Phaser.Geom.Circle(x, y, radius + 25), box: this.add.container(x, y, [back, icon, shade]), shade };
+  }
+
+  /** Odświeża przyciski broni i zwraca tę, której gracz teraz używa. */
+  protected readWeapons(buttons: WeaponButton[], car: Car, isDown: (button: WeaponButton) => boolean): Weapon | null {
+    let used: Weapon | null = null;
+    for (const button of buttons) {
+      const { weapon, area, box, shade } = button;
+      const wait = Math.max(0, Math.min(1, (car.readyAt[weapon] - this.race.world.time) / RELOAD[weapon]));
+      const down = isDown(button);
+      if (down && wait === 0) used = weapon;
+      box.setScale(down ? 0.93 : 1).setAlpha(wait ? 0.75 : 1);
+      shade.clear();
+      if (wait) shade.fillStyle(COLORS.skyTop, 0.75).slice(0, 0, area.radius - 25, -Math.PI / 2, -Math.PI / 2 + wait * Math.PI * 2).fillPath();
+    }
+    return used;
   }
 
   protected addPedal(pedal: Pedal, x: number, y: number, w: number, h: number, color: number): Phaser.GameObjects.Container {
@@ -296,6 +329,8 @@ export class HudScene extends Phaser.Scene {
     controls.steer = Number(right) - Number(left);
     controls.brake = pressed.has('brake') || key('DOWN', 'S');
     controls.gas = !controls.brake;
+    const weaponKeys: Record<Weapon, boolean> = { rocket: key('UP', 'W'), oil: key('ENTER', 'E') };
+    controls.weapon = this.readWeapons(this.weapons, this.race.world.player, ({ weapon, area }) => weaponKeys[weapon] || fingers.some(({ x, y }) => area.contains(x, y)));
   }
 
   protected pause(): void {
@@ -312,6 +347,7 @@ export class HudScene extends Phaser.Scene {
     // Przyciemnienie zasłania też przyciski do jazdy.
     this.add.rectangle(0, 0, width, height, 0x000000, 0.45).setOrigin(0).setInteractive();
     this.pedals = [];
+    this.weapons = [];
     this.add
       .graphics()
       .fillStyle(COLORS.skyTop, 0.96)

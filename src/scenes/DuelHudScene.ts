@@ -1,10 +1,10 @@
 import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { progress, shownSpeed } from '../racing/progress';
-import { HOT, LAPS, type Car, type Controls } from '../racing/world';
+import { HOT, LAPS, type Car, type Controls, type Weapon } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText } from '../ui';
-import { carMessage, HudScene, type Pedal } from './HudScene';
+import { carMessage, HudScene, type Pedal, type WeaponButton } from './HudScene';
 import type { RaceResult } from './RaceScene';
 
 /** Wygrane kolejnych pojedynków, dopóki gracze nie wrócą do wyboru aut. */
@@ -20,7 +20,8 @@ interface Side {
   box: Phaser.GameObjects.Container;
   flipped: boolean;
   pedals: { pedal: Pedal; area: Phaser.Geom.Rectangle; image: Phaser.GameObjects.Container }[];
-  keys: Record<Pedal, string>;
+  weapons: WeaponButton[];
+  keys: Record<Pedal | Weapon, string>;
   place: Phaser.GameObjects.Text;
   lap: Phaser.GameObjects.Text;
   speed: Phaser.GameObjects.Text;
@@ -43,8 +44,8 @@ export class DuelHudScene extends HudScene {
     this.add.rectangle(0, height / 2 - 6, width, 12, COLORS.skyTop).setOrigin(0);
     const { humans } = this.race.world;
     this.sides = [
-      this.addSide(humans[0]!, this.race.controls, false, { left: 'LEFT', right: 'RIGHT', brake: 'DOWN' }),
-      this.addSide(humans[1]!, this.race.controls2, true, { left: 'A', right: 'D', brake: 'S' }),
+      this.addSide(humans[0]!, this.race.controls, false, { left: 'LEFT', right: 'RIGHT', brake: 'DOWN', rocket: 'UP', oil: 'ENTER' }),
+      this.addSide(humans[1]!, this.race.controls2, true, { left: 'A', right: 'D', brake: 'S', rocket: 'W', oil: 'E' }),
     ];
   }
 
@@ -59,7 +60,7 @@ export class DuelHudScene extends HudScene {
     const icons = ['fuel', 'repair', 'heat'].map((icon, i) => this.add.image(width - 418, 54 + i * 45, `item-${icon}`).setScale(0.36));
     const message = addText(this, width / 2, height * 0.16, '', 110, { color: COLORS.title, stroke: COLORS.titleOutline, strokeThickness: 22 });
     box.add([back, place, lap, speed, bars, ...icons, message]);
-    return { car, controls, box, flipped, pedals: [], keys, place, lap, speed, bars, message };
+    return { car, controls, box, flipped, pedals: [], weapons: [], keys, place, lap, speed, bars, message };
   }
 
   protected override addPauseButton(): void {
@@ -82,6 +83,8 @@ export class DuelHudScene extends HudScene {
       add('left', 28, 340, COLORS.button);
       add('brake', width / 2 - 130, 260, 0xc0392b);
       add('right', width - 368, 340, COLORS.button);
+      side.weapons = [this.addWeapon('oil', 110, y - 115, 76), this.addWeapon('rocket', width - 110, y - 115, 76)];
+      side.box.add(side.weapons.map(({ box }) => box));
     }
   }
 
@@ -131,21 +134,27 @@ export class DuelHudScene extends HudScene {
   protected override readControls(): void {
     const { width, height } = this.scale;
     const fingers = this.input.manager.pointers.filter((pointer) => pointer.isDown);
-    for (const { controls, flipped, pedals, keys } of this.sides) {
+    for (const { car, controls, flipped, pedals, weapons, keys } of this.sides) {
+      const touches = (area: Phaser.Geom.Rectangle | Phaser.Geom.Circle) =>
+        fingers.some(({ x, y }) => (flipped ? area.contains(width - x, height / 2 - y) : area.contains(x, y - height / 2)));
       const pressed = new Set<Pedal>();
       for (const { pedal, area, image } of pedals) {
-        const down = fingers.some(({ x, y }) => (flipped ? area.contains(width - x, height / 2 - y) : area.contains(x, y - height / 2)));
+        const down = touches(area);
         if (down || this.keys[keys[pedal]]?.isDown) pressed.add(pedal);
         image.setScale(down ? 0.93 : 1).setAlpha(down ? 1 : 0.8);
       }
       controls.steer = Number(pressed.has('right')) - Number(pressed.has('left'));
       controls.brake = pressed.has('brake');
       controls.gas = !controls.brake;
+      controls.weapon = this.readWeapons(weapons, car, ({ weapon, area }) => touches(area) || !!this.keys[keys[weapon]]?.isDown);
     }
   }
 
   protected override addPanel(title: string, panelHeight: number): { x: number; top: number } {
-    for (const side of this.sides) side.pedals = [];
+    for (const side of this.sides) {
+      side.pedals = [];
+      side.weapons = [];
+    }
     return super.addPanel(title, panelHeight);
   }
 

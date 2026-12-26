@@ -124,6 +124,16 @@ export function itemTextures(scene: Phaser.Scene): void {
     disc(ctx, '#ffd95e', 45, 43, 24);
     star(ctx, '#fff6cf', 45, 44, 17, 7.5, 5);
   });
+  paint(scene, 'item-rocket', 110, 110, (ctx) => {
+    ctx.translate(55, 55);
+    ctx.rotate(-Math.PI / 4);
+    drawRocket(ctx);
+  });
+  // Ta rakieta leci w prawo, a gra obraca ją w stronę lotu.
+  paint(scene, 'rocket', 110, 60, (ctx) => {
+    ctx.translate(55, 30);
+    drawRocket(ctx);
+  });
   const crown = (key: string, [dark, middle, bright, fruit]: [string, string, string, string]) =>
     paint(scene, key, 180, 230, (ctx) => {
       oval(ctx, 'rgba(0,0,0,0.25)', 98, 206, 62, 20);
@@ -235,6 +245,28 @@ export function itemTextures(scene: Phaser.Scene): void {
     soft.addColorStop(0, 'rgba(255,255,255,0.9)');
     soft.addColorStop(1, 'rgba(255,255,255,0)');
     disc(ctx, soft, 32, 32, 32);
+  });
+}
+
+function drawRocket(ctx: Ctx): void {
+  shape(ctx, '#ff8c2b', [[-30, -9], [-52, 0], [-30, 9]]);
+  shape(ctx, '#ffd166', [[-30, -5], [-42, 0], [-30, 5]]);
+  shape(ctx, '#a4161a', [[-14, -10], [-34, -24], [-32, 0], [-34, 24], [-14, 10]]);
+  box(ctx, '#f4f7fb', -32, -11, 56, 22, 6);
+  box(ctx, '#c9d2e0', -32, 3, 56, 8, 4);
+  shape(ctx, '#e63946', [[22, -11], [38, -7], [49, 0], [38, 7], [22, 11]]);
+  disc(ctx, '#2456c9', 8, -1, 6);
+}
+
+/** Krzak, zaspa albo kępa suchej trawy, zależnie od krajobrazu. */
+export function bushTexture(scene: Phaser.Scene, theme: Theme): string {
+  return paint(scene, `bush-${theme.ground}-${theme.decor}`, 170, 120, (ctx) => {
+    const [dark, middle, bright] = theme.bush;
+    oval(ctx, 'rgba(0,0,0,0.2)', 88, 98, 74, 17);
+    const lobes = [[38, 76, 29], [130, 78, 28], [66, 54, 33], [106, 52, 32], [86, 80, 32]] as const;
+    for (const [x, y, r] of lobes) disc(ctx, dark, x, y, r);
+    for (const [x, y, r] of lobes) disc(ctx, middle, x - 2, y - 5, r - 5);
+    for (const [x, y, r] of lobes) disc(ctx, bright, x - r * 0.25, y - r * 0.45, r * 0.42);
   });
 }
 

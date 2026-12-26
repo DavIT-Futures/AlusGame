@@ -11,7 +11,8 @@ import { LEVELS } from '../racing/levels';
 import { heightAt } from '../racing/features';
 import { project, TILT } from '../racing/iso';
 import { addRoad } from '../racing/road';
-import { groundTexture, itemTextures, moundTexture } from '../racing/textures';
+import { bushTexture, groundTexture, itemTextures, moundTexture } from '../racing/textures';
+import type { Rocket } from '../racing/rocket';
 import { Track, TRACKS, type Point } from '../racing/track';
 import { COUNTDOWN, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
@@ -74,7 +75,10 @@ export class RaceScene extends Phaser.Scene {
   result: RaceResult | null = null;
   private carImages = new Map<Car, CarImage>();
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
+  private rocketImages = new Map<Rocket, Phaser.GameObjects.Image>();
   private puffs!: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** Ogień wybuchów. */
+  private flames!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   /** Najlepszy zapisany przejazd i jego półprzezroczyste auto. */
   private ghost: Ghost | null = null;
@@ -129,6 +133,7 @@ export class RaceScene extends Phaser.Scene {
     this.result = null;
     this.carImages.clear();
     this.itemImages.clear();
+    this.rocketImages.clear();
     this.nextPuff = 0;
     this.skids = [];
     this.nextSkid = 0;
@@ -152,6 +157,9 @@ export class RaceScene extends Phaser.Scene {
       : null;
     this.puffs = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 600, speed: { min: 10, max: 60 }, scale: { start: 0.5, end: 1.5 }, alpha: { start: 0.6, end: 0 } })
+      .setDepth(DEPTH.effects);
+    this.flames = this.add
+      .particles(0, 0, 'flame', { emitting: false, lifespan: 420, speed: { min: 20, max: 190 }, scale: { start: 0.75, end: 0.1 }, alpha: { start: 0.95, end: 0 }, tint: [0xffd166, 0xff8c2b, 0xff5a3c] })
       .setDepth(DEPTH.effects);
     this.sparks = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 400, speed: { min: 150, max: 420 }, scale: { start: 0.35, end: 0 }, tint: [0xffd166, 0xff8c2b, 0xffffff] })
@@ -197,7 +205,10 @@ export class RaceScene extends Phaser.Scene {
     if (!friend) return;
     if (message.kind === 'cars') world.unpackCars(message.time, message.cars);
     else if (message.kind === 'quit') this.finishOnline('left');
-    else {
+    else if (message.kind === 'fire') {
+      world.friendFires(message.weapon, message.target);
+      if (message.weapon === 'rocket') sound.rocket();
+    } else {
       friend.ending = message.ending;
       if (message.ending === 'finish') friend.finishedAt = message.time;
       if (message.ending === 'crash') this.explode(friend);
@@ -235,19 +246,24 @@ export class RaceScene extends Phaser.Scene {
 
   private addItems(track: Track): void {
     itemTextures(this);
-    for (const item of this.world.items) {
-      const { kind, size } = item;
-      const height = kind === 'decor' ? 0 : heightAt(track, this.world.features, item.distance, item.offset);
-      const spot = project(item.x, item.y, height);
-      const image = this.add.image(spot.x, spot.y, `item-${kind === 'decor' ? track.spec.theme.decor : kind}`);
-      if (kind === 'hole' || kind === 'oil') image.setScale(0.95, 0.95 * TILT).setDepth(DEPTH.flat);
-      else {
-        // Stojące przedmioty dotykają ziemi dolną krawędzią, a moneta wisi nad drogą.
-        const [scale, originY] = kind === 'decor' ? [1.05, track.spec.theme.decor === 'crater' ? 0.5 : 0.86] : kind === 'coin' ? [0.85, 1.05] : [0.95, 0.78];
-        image.setOrigin(0.5, originY).setScale(scale * size).setDepth(DEPTH.standing + project(item.x, item.y).y);
-      }
-      this.itemImages.set(item, image);
+    bushTexture(this, track.spec.theme);
+    for (const item of this.world.items) this.addItem(track, item);
+  }
+
+  private addItem(track: Track, item: Item): void {
+    const { kind, size } = item;
+    const { theme } = track.spec;
+    const height = kind === 'decor' ? 0 : heightAt(track, this.world.features, item.distance, item.offset);
+    const spot = project(item.x, item.y, height);
+    const texture = kind === 'bush' ? bushTexture(this, theme) : `item-${kind === 'decor' ? theme.decor : kind}`;
+    const image = this.add.image(spot.x, spot.y, texture);
+    if (kind === 'hole' || kind === 'oil') image.setScale(0.95, 0.95 * TILT).setDepth(DEPTH.flat);
+    else {
+      // Stojące przedmioty dotykają ziemi dolną krawędzią, a moneta wisi nad drogą.
+      const [scale, originY] = kind === 'decor' ? [1.05, theme.decor === 'crater' ? 0.5 : 0.86] : kind === 'coin' ? [0.85, 1.05] : [0.95, 0.78];
+      image.setOrigin(0.5, originY).setScale(scale * size).setDepth(DEPTH.standing + project(item.x, item.y).y);
     }
+    this.itemImages.set(item, image);
   }
 
   private show(seconds: number): void {
@@ -262,9 +278,31 @@ export class RaceScene extends Phaser.Scene {
       const spot = project(seen.x, seen.y, seen.z);
       this.friendLabel?.setPosition(spot.x, spot.y - 105);
     }
+    for (const spill of this.world.spills) if (!this.itemImages.has(spill)) this.addItem(this.world.track, spill);
+    this.showRockets();
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
       if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
+    }
+  }
+
+  private showRockets(): void {
+    const { rockets } = this.world;
+    for (const [rocket, image] of this.rocketImages) {
+      if (rockets.includes(rocket)) continue;
+      image.destroy();
+      this.rocketImages.delete(rocket);
+    }
+    for (const rocket of rockets) {
+      const image = this.rocketImages.get(rocket) ?? this.add.image(0, 0, 'rocket');
+      this.rocketImages.set(rocket, image);
+      const { x, y, z } = this.world.seenRocket(rocket);
+      const spot = project(x, y, z);
+      const ahead = project(Math.cos(rocket.angle), Math.sin(rocket.angle));
+      image.setPosition(spot.x, spot.y).setRotation(Math.atan2(ahead.y, ahead.x)).setDepth(DEPTH.standing + project(x, y).y + 20);
+      const tail = project(x - Math.cos(rocket.angle) * 45, y - Math.sin(rocket.angle) * 45, z);
+      this.puffs.setParticleTint(0xffc27a);
+      this.puffs.emitParticleAt(tail.x, tail.y, 1);
     }
   }
 
@@ -412,6 +450,10 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private react(event: WorldEvent): void {
+    if (event.type === 'boom') {
+      this.showBoom(event);
+      return;
+    }
     const { camera } = this.views[this.world.humans.indexOf(event.car)]!;
     const spot = project(event.x, event.y, event.car.z + 25);
     switch (event.type) {
@@ -444,11 +486,37 @@ export class RaceScene extends Phaser.Scene {
       case 'item':
         this.reactToItem(event.car, event.item);
         break;
+      case 'fire':
+        if (event.weapon === 'rocket') sound.rocket();
+        else sound.slip();
+        if (this.world.online) room.send({ kind: 'fire', weapon: event.weapon, target: event.target ? this.world.carNumber(event.target) : -1 });
+        break;
       case 'end':
         if (this.duel) this.finishDuel(event.car, event.ending);
         else if (this.world.online) this.endOnline(event.ending);
         else this.finish(event.ending);
         break;
+    }
+  }
+
+  private showBoom({ x, y, z, car, target }: Extract<WorldEvent, { type: 'boom' }>): void {
+    const spot = project(x, y, z);
+    this.flames.emitParticleAt(spot.x, spot.y, 16);
+    this.sparks.emitParticleAt(spot.x, spot.y, 26);
+    this.puffs.setParticleTint(0x555555);
+    this.puffs.emitParticleAt(spot.x, spot.y, 10);
+    for (const view of this.views) {
+      const isMe = view.car === target;
+      // Wybuch daleko od gracza słychać cicho.
+      const near = Math.max(0, 1 - Math.hypot(view.car.x - x, view.car.y - y) / 2200);
+      if (isMe) buzz(150);
+      if (isMe || near > 0.3) view.camera.shake(isMe ? 350 : 180, isMe ? 0.014 : 0.006 * near);
+      sound.crash(100 + 500 * near);
+    }
+    if (target && this.world.humans.includes(car)) {
+      const seen = this.world.seen(car);
+      const mine = project(seen.x, seen.y, seen.z + 60);
+      this.popText(car, mine.x, mine.y, 'Trafiony!', '#ffd166');
     }
   }
 
@@ -463,6 +531,11 @@ export class RaceScene extends Phaser.Scene {
       this.popText(car, x, y, kind === 'fuel' ? 'Paliwo!' : 'Naprawione!', '#a8ffb0');
     } else if (kind === 'oil') {
       sound.slip();
+    } else if (kind === 'bush') {
+      sound.rustle();
+      buzz(25);
+      this.puffs.setParticleTint(color(this.world.track.spec.theme.bush[1]));
+      this.puffs.emitParticleAt(x, y, 8);
     } else {
       sound.bump();
       buzz(50);

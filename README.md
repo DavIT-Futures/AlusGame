@@ -32,6 +32,7 @@ npm run dev
 - `src/racing/customTracks.ts` i `src/scenes/EditorScene.ts`: trasy rysowane w edytorze.
 - `src/scenes/DuelScene.ts` i `src/scenes/DuelHudScene.ts`: gra we dwóch na podzielonym ekranie.
 - `src/online/room.ts`: pokój do gry na dwóch telefonach, a `src/online/relay.ts` to serwer, który podaje wiadomości między nimi (publiczny MQTT). `src/scenes/OnlineScene.ts` i `src/scenes/OnlineHudScene.ts` to jego ekrany, a `scripts/check-online.mjs` sprawdza połączenie.
+- `src/racing/rocket.ts`: lot rakiety. Olej i trafienia są w `src/racing/world.ts`.
 - `src/racing/ghost.ts`: duch, czyli zapis najlepszego przejazdu.
 - `src/racing/themes.ts`: krajobrazy i ciążenie.
 - `src/racing/surfaces.ts`: nawierzchnie i to, jak zmieniają jazdę.

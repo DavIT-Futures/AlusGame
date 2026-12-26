@@ -65,6 +65,11 @@ export const sound = {
   bump: () => tone(140, 50, 0.2, 'triangle', 0.4),
   slip: () => tone(900, 300, 0.5, 'sawtooth', 0.06),
   crash: (power: number) => noise(0.35, Math.min(0.7, 0.15 + power / 1000)),
+  rocket: () => {
+    noise(0.5, 0.35);
+    tone(260, 1100, 0.45, 'sawtooth', 0.07);
+  },
+  rustle: () => noise(0.18, 0.25),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.25, 'square', 0.12, i * 0.15)),
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, f, 0.3, 'triangle', 0.25, i * 0.22)),
 

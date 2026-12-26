@@ -4,7 +4,7 @@ import { CARS, type CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { chosenCar, chosenLevel, chosenTrack, progress, TEMPO, type Settings } from '../racing/progress';
 import { TRACKS } from '../racing/track';
-import type { Ending } from '../racing/world';
+import type { Ending, Weapon } from '../racing/world';
 import { isRoomCode, Relay } from './relay';
 
 /**
@@ -35,6 +35,8 @@ export type RaceMessage =
   /** Miejsce mojego auta, a od założyciela pokoju także rywali. Liczby opisuje packCar w racing/world.ts. */
   | { kind: 'cars'; time: number; cars: number[][] }
   | { kind: 'end'; ending: Ending; time: number }
+  /** Rakieta albo olej. Cel to numer auta z carNumber w racing/world.ts, a -1 oznacza brak celu. */
+  | { kind: 'fire'; weapon: Weapon; target: number }
   | { kind: 'quit' };
 
 type Message =
@@ -273,6 +275,9 @@ class Room {
         return;
       case 'end':
         if (isNumber(message.time) && ['finish', 'fuel', 'crash'].includes(message.ending as string)) this.events.emit('message', message);
+        return;
+      case 'fire':
+        if (isNumber(message.target) && (message.weapon === 'rocket' || message.weapon === 'oil')) this.events.emit('message', message);
         return;
       case 'quit':
         this.events.emit('message', message);
