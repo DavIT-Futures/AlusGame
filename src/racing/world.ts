@@ -1,6 +1,7 @@
 import { RIVALS, type CarSpec } from './cars';
 import { findFeatures, GRAVITY, heightAt, type Bank, type Features } from './features';
 import type { Level } from './levels';
+import { addToTrail, TRAIL_STEP } from './ghost';
 import { handling } from './surfaces';
 import { angleDiff, type Track } from './track';
 
@@ -107,6 +108,9 @@ export class World {
   private readonly lanes: readonly number[];
   coins = 0;
   ending: Ending | null = null;
+  /** Przejazd gracza, zapisywany co TRAIL_STEP sekundy. */
+  readonly trail: number[] = [];
+  private nextTrail = 0;
   private events: WorldEvent[] = [];
   private leftover = 0;
   private nextCarHit = 0;
@@ -173,6 +177,11 @@ export class World {
     return this.events;
   }
 
+  /** Czas, z którego pochodzi miejsce zwracane przez seen. */
+  get seenTime(): number {
+    return this.time - STEP + this.leftover;
+  }
+
   /** Gdzie auto widać teraz: między ostatnim a poprzednim krokiem. Ekran odświeża się w innym rytmie niż kroki. */
   seen(car: Car): Place {
     const t = this.leftover / STEP;
@@ -208,6 +217,10 @@ export class World {
       for (let j = i + 1; j < this.cars.length; j++) this.collideCars(this.cars[i]!, this.cars[j]!);
     }
     for (const car of this.cars) this.touchItems(car);
+    if (this.time >= this.nextTrail) {
+      this.nextTrail += TRAIL_STEP;
+      addToTrail(this.trail, this.player);
+    }
     if (this.ending === null) this.checkEnding();
   }
 

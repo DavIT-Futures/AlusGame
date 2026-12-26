@@ -191,6 +191,11 @@ export class HudScene extends Phaser.Scene {
       return new Phaser.Math.Vector2(x + px * scale, y + py * scale);
     };
     this.map.clear().lineStyle(12, 0xffffff, 0.55).strokePoints(track.points.filter((_, i) => i % 6 === 0).map(spot), true, true);
+    const { ghostPlace } = this.race;
+    if (ghostPlace) {
+      const { x: gx, y: gy } = spot(ghostPlace);
+      this.map.lineStyle(5, 0xffffff, 0.9).strokeCircle(gx, gy, 11);
+    }
     for (const car of [...rivals, player]) {
       const { x: cx, y: cy } = spot(car);
       const mine = car === player;
@@ -307,12 +312,13 @@ export class HudScene extends Phaser.Scene {
     this.addHelp(top + 910);
   }
 
-  private addResult({ ending, place, time, coins, record, best }: RaceResult): void {
+  private addResult({ ending, place, time, coins, record, best, firstGhost }: RaceResult): void {
     const finished = ending === 'finish';
     const next = finished && progress.mode === 'single';
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : t('{place}. miejsce!', { place });
     const { x, top } = this.addPanel(title, next ? 1070 : 920);
     if (finished && place === 1) this.addConfetti();
+    if (firstGhost && progress.ghost) addText(this, x, top + (next ? 1070 : 920) + 95, 'Następnym razem ścigasz się\nze swoim duchem!', 56, { color: COLORS.title, stroke: COLORS.titleOutline, strokeThickness: 14 });
     const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry,\nzanim skończy się paliwo.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
     const details = finished ? t('Czas: {time}', { time: formatTime(clock(time)) }) + `\n${record || best === undefined ? t('Nowy rekord!') : t('Rekord: {time}', { time: formatTime(clock(best)) })}` : hint;
     addText(this, x, top + 275, details, 56);

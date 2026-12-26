@@ -3,6 +3,8 @@ import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCu
 import { seededRandom } from '../racing/random';
 import { buzz, sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
+import { CARS } from '../racing/cars';
+import { ghostAt, loadGhost, saveGhost, type Ghost, type GhostPlace } from '../racing/ghost';
 import { heightAt } from '../racing/features';
 import { project, TILT } from '../racing/iso';
 import { addRoad } from '../racing/road';
@@ -24,6 +26,9 @@ const MAX_SKIDS = 900;
 /** Od takiej prędkości poślizgu w bok opony zostawiają ślad. */
 const SKID_SPEED = 85;
 
+/** Duch jest blady, żeby nie mylił się z rywalami. */
+const GHOST_COLOR = '#c8ecff';
+
 const color = (css: string) => Phaser.Display.Color.HexStringToColor(css).color;
 
 export interface RaceResult {
@@ -34,6 +39,8 @@ export interface RaceResult {
   record: boolean;
   /** Najlepszy czas na tej trasie. */
   best: number | undefined;
+  /** Pierwszy zapisany przejazd na tej trasie. */
+  firstGhost: boolean;
 }
 
 interface CarImage {
@@ -79,6 +86,11 @@ export class RaceScene extends Phaser.Scene {
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
   private puffs!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** Najlepszy zapisany przejazd i jego półprzezroczyste auto. */
+  private ghost: Ghost | null = null;
+  private ghostCar: { model: CarModel; body: Phaser.GameObjects.Graphics } | null = null;
+  /** Gdzie duch jest teraz, także dla mapki. */
+  ghostPlace: GhostPlace | null = null;
   private look = { x: 0, y: 0 };
   private skids: Phaser.GameObjects.Image[] = [];
   private nextSkid = 0;
@@ -110,6 +122,12 @@ export class RaceScene extends Phaser.Scene {
     for (const car of this.world.cars) {
       this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0, z: 0, jolt: 0 });
     }
+    this.ghost = loadGhost(recordKey());
+    this.ghostPlace = null;
+    const ghostSpec = CARS.find((car) => car.id === this.ghost?.car);
+    this.ghostCar = this.ghost && ghostSpec && progress.ghost
+      ? { model: carModel({ ...ghostSpec, color: GHOST_COLOR }), body: this.add.graphics() }
+      : null;
     this.puffs = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 600, speed: { min: 10, max: 60 }, scale: { start: 0.5, end: 1.5 }, alpha: { start: 0.6, end: 0 } })
       .setDepth(DEPTH.effects);
@@ -198,10 +216,25 @@ export class RaceScene extends Phaser.Scene {
       .setScroll(center.x + this.look.x - width / 2, center.y + this.look.y - height * CENTER_Y);
 
     for (const [car, image] of this.carImages) this.showCar(car, image, seconds);
+    this.showGhost(seen);
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
       if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
     }
+  }
+
+  private showGhost(player: Point): void {
+    if (!this.ghost || !this.ghostCar) return;
+    const { model, body } = this.ghostCar;
+    const place = ghostAt(this.ghost, this.world.seenTime);
+    this.ghostPlace = place;
+    body.clear();
+    if (!place) return;
+    const spot = project(place.x, place.y, place.z);
+    // Tuż przy graczu duch prawie znika, żeby nie zasłaniał auta.
+    const near = Math.min(1, Math.hypot(place.x - player.x, place.y - player.y) / 260);
+    body.setPosition(spot.x, spot.y).setDepth(DEPTH.standing + project(place.x, place.y).y - 1).setAlpha(0.1 + 0.45 * near);
+    drawCar(body, model, { angle: place.angle, pitch: place.pitch });
   }
 
   private showCar(car: Car, image: CarImage, seconds: number): void {
@@ -382,6 +415,8 @@ export class RaceScene extends Phaser.Scene {
     const best = progress.best[recordKey()];
     const record = finished && (best === undefined || time < best);
     if (record) progress.best[recordKey()] = time;
+    const firstGhost = finished && !this.ghost;
+    if (finished && (!this.ghost || time < this.ghost.time)) saveGhost(recordKey(), { time, car: player.spec.id, trail: this.world.trail });
     // Zebrane monety zostają także po przegranej.
     progress.coins += prize + coins;
     save();
@@ -396,7 +431,7 @@ export class RaceScene extends Phaser.Scene {
       this.puffs.emitParticleAt(spot.x, spot.y, 25);
     }
     this.time.delayedCall(1300, () => {
-      this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best };
+      this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best, firstGhost };
       this.scene.get('hud').scene.restart();
     });
   }

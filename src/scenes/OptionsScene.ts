@@ -9,7 +9,7 @@ interface Choice<T> {
   value: T;
 }
 
-/** Język, jednostki prędkości, tempo gry, dźwięk i wibracje. */
+/** Język, jednostki prędkości, tempo gry, dźwięk, wibracje i duch. */
 export class OptionsScene extends Phaser.Scene {
   constructor() {
     super('options');
@@ -23,8 +23,8 @@ export class OptionsScene extends Phaser.Scene {
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
     addText(this, x, top + 5, 'Opcje', 100, { color: COLORS.title });
 
-    const first = height * 0.165;
-    const gap = Math.min(340, height * 0.155);
+    const first = height * 0.145;
+    const gap = Math.min(320, height * 0.135);
     this.addSetting(first, 'Język', 'language', [{ label: 'Polski', value: 'pl' }, { label: 'English', value: 'en' }]);
     this.addSetting(first + gap, 'Prędkościomierz', 'units', [{ label: 'km/h', value: 'kmh' }, { label: 'mph', value: 'mph' }]);
     this.addSetting(first + gap * 2, 'Tempo gry', 'tempo', [
@@ -35,6 +35,7 @@ export class OptionsScene extends Phaser.Scene {
       sound.beep();
     });
     this.addSetting(first + gap * 4, 'Wibracje', 'vibration', [{ label: 'Włączone', value: true }, { label: 'Wyłączone', value: false }]);
+    this.addSetting(first + gap * 5, 'Duch najlepszego przejazdu', 'ghost', [{ label: 'Włączony', value: true }, { label: 'Wyłączony', value: false }]);
     restartOnResize(this);
   }
 

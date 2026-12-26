@@ -1,4 +1,5 @@
 import { CARS, type CarSpec } from './cars';
+import { forgetGhosts } from './ghost';
 import { LEVELS, type Level } from './levels';
 import { customSpec, SLOTS, type CustomTrack } from './customTracks';
 import { TRACKS, type TrackSpec } from './track';
@@ -10,6 +11,7 @@ export interface Settings {
   units: 'kmh' | 'mph';
   tempo: 'slow' | 'normal' | 'fast';
   vibration: boolean;
+  ghost: boolean;
 }
 
 /** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
@@ -53,7 +55,7 @@ function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
     mode: 'single', cup: null, tuning: {}, paint: {}, planes: 0, custom: [],
-    language: 'pl', units: 'kmh', tempo: 'normal', vibration: true,
+    language: 'pl', units: 'kmh', tempo: 'normal', vibration: true, ghost: true,
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
@@ -104,6 +106,7 @@ export function changeTrack(step: number): void {
 
 export function forgetRecords(track: string): void {
   for (const key of Object.keys(progress.best)) if (key.startsWith(`${track}/`)) delete progress.best[key];
+  forgetGhosts(track);
 }
 
 export const isCupOver = (cup: Cup) => cup.race >= TRACKS.length;
