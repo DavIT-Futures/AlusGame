@@ -13,6 +13,8 @@ const STEP = 1 / 60;
 export const COUNTDOWN = 3;
 /** Auto bliżej ziemi niż tyle pikseli wciąż ma przyczepność. */
 const TOUCH = 6;
+/** O tyle najwyżej zwalnia auto na pierwszym miejscu. */
+const LEADER_DRAG = 0.09;
 /** Najszybciej, jak pagórek może wyrzucić auto w górę. Poza drogą skarpa nie wyrzuca wcale. */
 const MAX_LIFT = 200;
 /** Tak daleko za krawędzią drogi auto jeszcze nie zwalnia, a od drugiej liczby pobocze hamuje w pełni. */
@@ -447,7 +449,7 @@ export class World {
       // Mocno uszkodzone auto jedzie wolniej.
       const condition = car.health > 40 ? 1 : 0.8 + car.health / 200;
       const surface = handling(this.track.spec.surface, spec);
-      const top = spec.speed * surface.speed * condition * (car.overheated ? 0.55 : 1) * (1 - rough * (1 - spec.offroad));
+      const top = spec.speed * surface.speed * condition * (car.overheated ? 0.55 : 1) * this.leaderDrag(car) * (1 - rough * (1 - spec.offroad));
 
       if (car.human) this.warm(car, controls, forward / top);
       if (controls.gas && hasFuel) {
@@ -611,7 +613,7 @@ export class World {
     const target = this.track.at(car.progress + 170 + speed * 0.22, car.lane);
     const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
     const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
-    const pace = car.human ? 1 : this.level.rivalPace * this.rubberBand(car);
+    const pace = car.human ? 1 : this.level.rivalPace * this.rubberBand(car) * this.leaderDrag(car);
     const wanted = car.spec.speed * handling(this.track.spec.surface, car.spec).speed * pace * (1 - Math.min(0.4, bend * 0.25));
     return {
       steer: Math.max(-1, Math.min(1, turn * 3)),
@@ -620,11 +622,20 @@ export class World {
     };
   }
 
+  /** Pierwsze auto jedzie trochę wolniej, tym bardziej, im dalej uciekło, żeby reszta mogła je dogonić. */
+  private leaderDrag(car: Car): number {
+    if (car.finishedAt !== null) return 1;
+    let second = -Infinity;
+    for (const other of this.cars) if (other !== car && other.finishedAt === null && other.ending === null) second = Math.max(second, other.progress);
+    const lead = car.progress - second;
+    return lead > 0 && second > -Infinity ? 1 - LEADER_DRAG * Math.min(1, (lead + 200) / 1200) : 1;
+  }
+
   /** Rywale lekko czekają na gracza albo go gonią, żeby wyścig był ciekawy. */
   private rubberBand(car: Car): number {
     if (car.finishedAt !== null) return 0.6;
     const lead = car.progress - Math.max(this.friend?.progress ?? -Infinity, ...this.humans.map((human) => human.progress));
-    return 1 - Math.max(-0.08, Math.min(0.14, lead / 9000));
+    return 1 - Math.max(-0.16, Math.min(0.2, lead / 5000));
   }
 
   private chooseLane(car: Car): void {

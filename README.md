@@ -20,11 +20,13 @@ npm run dev
 ## Gdzie co jest
 
 - `src/scenes/`: ekrany: tytułowy, garaż, wyścig oraz liczniki z przyciskami.
-- `src/racing/cars.ts`: lista aut, ich grupy i cechy.
+- `src/racing/cars.ts`: lista aut i ich cechy.
 - `src/racing/carModel.ts`: trójwymiarowe modele aut.
 - `src/racing/faceTree.ts`: kolejność rysowania ścianek auta.
 - `src/back.ts`: przycisk cofania w telefonie.
 - `src/scenes/planes.ts`: mini gra z samolotami na ekranie tytułowym.
+- `src/scenes/titleCar.ts` i `src/scenes/explosions.ts`: karabin i auto na ekranie tytułowym oraz wybuchy.
+- `src/racing/carGrid.ts`: siatka do wyboru auta.
 - `src/racing/tuning.ts`: ulepszenia, ich ceny i kolory lakieru.
 - `src/racing/iso.ts`: zamiana miejsca na trasie na punkt na ekranie.
 - `src/racing/levels.ts`: poziomy trudności.

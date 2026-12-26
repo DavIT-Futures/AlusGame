@@ -2,18 +2,18 @@ import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { version } from '../../package.json';
 import { PROJECT_URL } from '../links';
-import { chosenCar } from '../racing/progress';
-import { addCarView } from '../racing/carView';
-import { TILT, TURN } from '../racing/iso';
+import { TILT } from '../racing/iso';
 import { itemTextures } from '../racing/textures';
 import { COLORS, FONT } from '../theme';
 import { addBackground, addButton } from '../ui';
 import { PlaneGame } from './planes';
+import { TitleCar } from './titleCar';
 import { confirmStarted, type Update } from '../updates';
 
 /** Ekran tytułowy z wyborem gier. */
 export class TitleScene extends Phaser.Scene {
   private planes!: PlaneGame;
+  private car!: TitleCar;
 
   constructor() {
     super('title');
@@ -42,6 +42,7 @@ export class TitleScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     this.planes.update(delta);
+    this.car.update(delta);
   }
 
   private drawBackground(): void {
@@ -109,34 +110,12 @@ export class TitleScene extends Phaser.Scene {
     this.addKerb(center, radius - 102);
     ring(COLORS.hillFront, radius - 112);
 
-    const plants = [[-60, 20, 0.95], [70, -10, 0.75], [20, 75, 0.7], [-width * 0.46, -200, 0.8], [width * 0.45, -165, 0.8]] as const;
+    const plants = [[-width * 0.46, -200, 0.8], [width * 0.45, -165, 0.8]] as const;
     for (const [x, y, scale] of plants) {
       this.add.image(center.x + x, center.y + y, 'item-tree').setOrigin(0.5, 0.88).setScale(scale).setDepth(1000 + y);
     }
 
-    const { image, turn } = addCarView(this, center.x, center.y, chosenCar(), 2.1);
-    const puffs = this.add.particles(0, 0, 'puff', {
-      emitting: false, lifespan: 700, speed: { min: 10, max: 50 }, scale: { start: 0.5, end: 1.6 }, alpha: { start: 0.35, end: 0 },
-    });
-    const lap = { angle: 0 };
-    let nextPuff = 0;
-    this.tweens.add({
-      targets: lap,
-      angle: Math.PI * 2,
-      duration: 3700,
-      repeat: -1,
-      onUpdate: () => {
-        const { angle } = lap;
-        const y = Math.sin(angle) * radius * TILT;
-        image.setPosition(center.x + Math.cos(angle) * radius, center.y + y).setDepth(1000 + y);
-        // Auto jedzie po stycznej i lekko zarzuca tyłem.
-        turn(angle + Math.PI / 2 - TURN + 0.22);
-        if (this.time.now < nextPuff) return;
-        nextPuff = this.time.now + 60;
-        const back = angle - 0.3;
-        puffs.setDepth(999 + y).emitParticleAt(center.x + Math.cos(back) * (radius + 14), center.y + Math.sin(back) * (radius + 14) * TILT, 1);
-      },
-    });
+    this.car = new TitleCar(this, center, radius, () => this.planes.addPoint());
   }
 
   private addKerb(center: { x: number; y: number }, radius: number): void {

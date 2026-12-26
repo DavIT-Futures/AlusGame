@@ -1,9 +1,10 @@
 import * as Phaser from 'phaser';
 import { t } from '../i18n';
+import { openCarPicker } from '../racing/carGrid';
 import { addTurntable } from '../racing/carView';
-import { CARS, type CarSpec } from '../racing/cars';
+import type { CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { changeTrack, chosenCar, chosenLevel, chosenModel, chosenTrack, isOwned, progress, save, secondCar, secondModel } from '../racing/progress';
+import { changeTrack, chosenCar, chosenLevel, chosenModel, chosenTrack, progress, save, secondCar, secondModel } from '../racing/progress';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
 import { addArrow, addBackground, addButton, addText, restartOnResize } from '../ui';
@@ -70,12 +71,10 @@ export class DuelScene extends Phaser.Scene {
     addTurntable(this, x, top + 265, spec, 2.1);
     addText(this, x, top + 440, t(model.name), 52);
     // Do wyboru są auta z garażu, wspólne dla obu graczy.
-    const owned = CARS.filter(isOwned);
-    const change = (step: number) => () => {
-      choose(owned[(owned.indexOf(model) + step + owned.length) % owned.length]!);
+    const pick = (car: CarSpec) => {
+      choose(car);
       this.redraw();
     };
-    addArrow(this, x - 120, top + 548, -1, change(-1));
-    addArrow(this, x + 120, top + 548, 1, change(1));
+    addButton(this, x, top + 548, 400, 'Zmień auto', () => openCarPicker(this, model, pick));
   }
 }

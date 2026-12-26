@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { t } from '../i18n';
-import { CAR_GROUPS, CARS } from '../racing/cars';
+import { addCarGrid } from '../racing/carGrid';
+import { CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { buy, changeTrack, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
 import { addTurntable } from '../racing/carView';
@@ -31,16 +32,18 @@ export class GarageScene extends Phaser.Scene {
     const x = width / 2;
     const free = Math.max(0, height - 1880);
     // Wolne miejsce na wysokich ekranach dzielimy między części garażu.
-    const gap = Math.min(70, free / 5);
-    let y = (free - gap * 4) / 2;
+    const gap = Math.min(50, free / 8);
+    // Siatka aut rośnie, żeby łatwiej było trafić palcem.
+    const cars = 840 + Math.min(300, Math.max(0, free - gap * 5));
+    let y = Math.max(0, (height - 1060 - cars - gap * 4) / 2);
 
     addButton(this, x - 400, y + 85, 220, 'Wróć', () => this.scene.start(progress.mode === 'cup' ? 'cup' : 'mode'), { height: 110 });
     addText(this, x, y + 90, 'Garaż', 100, { color: COLORS.title });
     this.addCoins(x + 400, y + 88);
 
     y += 150 + gap;
-    this.addCar(x, y);
-    y += 820 + gap;
+    this.addCar(x, y, cars);
+    y += cars + gap;
     this.addLevels(x, y);
     y += 250 + gap;
     this.addTracks(x, y);
@@ -59,49 +62,39 @@ export class GarageScene extends Phaser.Scene {
     this.add.image(x - 20, y, 'item-coin').setScale(0.8);
   }
 
-  private addCar(x: number, top: number): void {
+  /** Oglądane auto z jego cechami, a pod nim wszystkie auta naraz. */
+  private addCar(x: number, top: number, height: number): void {
     const model = CARS[this.shown]!;
     const owned = isOwned(model);
     const spec = myCar(model);
 
-    CAR_GROUPS.forEach((group, i) => {
-      const show = () => this.showCar(CARS.findIndex((car) => car.group === group.id));
-      addButton(this, x + (i - 2) * 208, top + 45, 200, group.name, show, { height: 84, fontSize: 36, selected: group.id === model.group });
-    });
-
-    this.add.ellipse(x, top + 330, 560, 250, 0xffffff, 0.12);
-    addTurntable(this, x, top + 355, spec, 2.7);
-
-    const inGroup = CARS.filter((car) => car.group === model.group);
-    const change = (step: number) => () => {
-      const next = inGroup[(inGroup.indexOf(model) + step + inGroup.length) % inGroup.length]!;
-      this.showCar(CARS.indexOf(next));
-    };
-    addArrow(this, x - 420, top + 300, -1, change(-1));
-    addArrow(this, x + 420, top + 300, 1, change(1));
-    addText(this, x, top + 545, t('{name} ({number} z {all})', { name: t(model.name), number: inGroup.indexOf(model) + 1, all: inGroup.length }), 64);
+    this.add.ellipse(x - 285, top + 150, 430, 200, 0xffffff, 0.12);
+    addTurntable(this, x - 285, top + 170, spec, 2.1);
+    addText(this, x - 285, top + 292, model.name, 58, { color: COLORS.title });
 
     const stats: [string, number][] = [
       ['Prędkość', (spec.speed - 550) / 500],
-      ['Przyspieszenie', spec.accel / 980],
+      ['Przyspieszenie', spec.accel / 1000],
       ['Przyczepność', spec.grip / 1.7],
-      ['Wytrzymałość', spec.armor / 4],
-      ['Bak paliwa', spec.tank / 2.4],
+      ['Wytrzymałość', spec.armor / 5],
+      ['Bak paliwa', spec.tank / 2.6],
       ['Chłodzenie', spec.cooling / 2.2],
       ['Poza asfaltem', spec.offroad],
     ];
+    const gap = owned ? 30 : 42;
     stats.forEach(([label, value], i) => {
-      const y = top + 602 + i * 35;
-      const left = owned ? x - 150 : x;
-      addText(this, left - 25, y, label, 35).setOrigin(1, 0.5);
+      const y = top + 18 + i * gap;
+      addText(this, x + 215, y, label, 33).setOrigin(1, 0.5);
       this.add
         .graphics()
         .fillStyle(0x000000, 0.35)
-        .fillRoundedRect(left, y - 12, 320, 21, 10)
+        .fillRoundedRect(x + 235, y - 11, 275, 19, 9)
         .fillStyle(COLORS.buttonBorder)
-        .fillRoundedRect(left, y - 12, Math.max(24, 320 * Math.min(1, value)), 21, 10);
+        .fillRoundedRect(x + 235, y - 11, Math.max(20, 275 * Math.min(1, value)), 19, 9);
     });
-    if (owned) addButton(this, x + 350, top + 705, 300, 'Tuning', () => this.scene.start('tuning'), { height: 150, fontSize: 64, primary: true });
+    if (owned) addButton(this, x + 280, top + 275, 440, 'Tuning', () => this.scene.start('tuning'), { height: 100, fontSize: 56, primary: true });
+
+    addCarGrid(this, { x, top: top + 340, width: 1050, height: height - 340, columns: 6, selected: model, locked: true, onPick: (car) => this.showCar(CARS.indexOf(car)) });
   }
 
   private showCar(index: number): void {

@@ -69,6 +69,11 @@ export const sound = {
     noise(0.5, 0.35);
     tone(260, 1100, 0.45, 'sawtooth', 0.07);
   },
+  shot: () => {
+    noise(0.07, 0.3);
+    tone(190, 60, 0.07, 'square', 0.09);
+  },
+  ricochet: () => tone(1500 + Math.random() * 900, 600, 0.09, 'triangle', 0.08),
   rustle: () => noise(0.18, 0.25),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.25, 'square', 0.12, i * 0.15)),
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, f, 0.3, 'triangle', 0.25, i * 0.22)),

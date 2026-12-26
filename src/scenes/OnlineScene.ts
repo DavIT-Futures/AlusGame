@@ -3,10 +3,11 @@ import { version } from '../../package.json';
 import { t } from '../i18n';
 import { keepScreenOn } from '../keepScreenOn';
 import { CODE_LENGTH, room } from '../online/room';
+import { openCarPicker } from '../racing/carGrid';
 import { addCarView, addTurntable } from '../racing/carView';
-import { CARS, type CarSpec } from '../racing/cars';
+import type { CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { chosenCar, chosenModel, isOwned, progress, save } from '../racing/progress';
+import { chosenCar, chosenModel, progress, save } from '../racing/progress';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
@@ -78,8 +79,7 @@ export class OnlineScene extends Phaser.Scene {
     addText(this, x, middle - 720, 'Oba telefony muszą mieć internet', 50);
     addTurntable(this, x, middle - 430, chosenCar(), 3);
     addText(this, x, middle - 190, t(chosenModel().name), 64);
-    addArrow(this, x - 400, middle - 430, -1, () => this.changeCar(-1));
-    addArrow(this, x + 400, middle - 430, 1, () => this.changeCar(1));
+    addButton(this, x + 360, middle - 430, 290, 'Zmień', () => this.changeCar());
     const big = { height: 200, fontSize: 88, primary: true };
     addButton(this, x, middle + 40, 860, 'Stwórz pokój', () => void room.host(), big);
     addText(this, x, middle + 185, 'Dostaniesz kod dla drugiej osoby', 50);
@@ -87,12 +87,13 @@ export class OnlineScene extends Phaser.Scene {
     addText(this, x, middle + 535, 'Wpisz kod od drugiej osoby', 50);
   }
 
-  private changeCar(step: number): void {
-    const owned = CARS.filter(isOwned);
-    progress.car = owned[(owned.indexOf(chosenModel()) + step + owned.length) % owned.length]!.id;
-    save();
-    room.sendCar();
-    this.scene.restart();
+  private changeCar(): void {
+    openCarPicker(this, chosenModel(), (car) => {
+      progress.car = car.id;
+      save();
+      room.sendCar();
+      this.scene.restart();
+    });
   }
 
   private addKeypad(x: number, middle: number, typed: string): void {
@@ -156,7 +157,6 @@ export class OnlineScene extends Phaser.Scene {
     addCarView(this, x, top + 310, spec, 2.1, -0.4);
     addText(this, x, top + 480, t(spec.name), 52);
     if (!mine) return;
-    addArrow(this, x - 120, top + 590, -1, () => this.changeCar(-1));
-    addArrow(this, x + 120, top + 590, 1, () => this.changeCar(1));
+    addButton(this, x, top + 590, 400, 'Zmień auto', () => this.changeCar());
   }
 }

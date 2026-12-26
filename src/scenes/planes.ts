@@ -4,6 +4,7 @@ import { progress, save } from '../racing/progress';
 import { sound } from '../racing/sound';
 import { COLORS } from '../theme';
 import { addText } from '../ui';
+import { Explosions } from './explosions';
 
 /** Mini gra na ekranie tytułowym: rakiety kontra samoloty. */
 
@@ -73,10 +74,9 @@ export class PlaneGame {
   private pilots: Pilot[] = [];
   private bombs: Bomb[] = [];
   private rockets: Rocket[] = [];
-  private readonly fire: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly blasts: Explosions;
   /** Drobny ślad za rakietą. */
   private readonly trail: Phaser.GameObjects.Particles.ParticleEmitter;
-  private readonly smoke: Phaser.GameObjects.Particles.ParticleEmitter;
   private score = 0;
   private started = false;
   private readonly label: Phaser.GameObjects.Text;
@@ -89,30 +89,18 @@ export class PlaneGame {
     const title = height * 0.17;
     this.ground = height - 1010;
     this.lanes = [[Math.min(110, title - 190), title - 180], [title + 470, Math.max(title + 560, this.ground - 90)]];
-    // Dym jest pod ogniem, więc powstaje pierwszy.
-    this.smoke = scene.add
-      .particles(0, 0, 'smoke', {
-        emitting: false, lifespan: { min: 1100, max: 2000 }, speed: { min: 12, max: 75 }, gravityY: -55,
-        rotate: { onEmit: () => Phaser.Math.Between(0, 360), onUpdate: (particle, _key, life, value) => value + (particle.velocityX > 0 ? 1 : -1) * (1 - life) * 0.9 },
-        scale: { start: 0.45, end: 1.5, ease: 'Quad.easeOut' }, alpha: { start: 0.95, end: 0, ease: 'Quad.easeIn' }, color: [0x3b3b42, 0x55565e, 0x8a8c96, 0xb4b6c0],
-      })
-      .setDepth(DEPTH.smoke);
+    this.blasts = new Explosions(scene, DEPTH.sky);
     this.trail = scene.add
       .particles(0, 0, 'smoke', {
         emitting: false, lifespan: 520, speed: { min: 5, max: 25 }, rotate: { min: 0, max: 360 },
         scale: { start: 0.24, end: 0.5 }, alpha: { start: 0.9, end: 0 }, color: [0xffe08a, 0xff9a3d, 0xc9c9d2, 0xe6e6ee],
       })
       .setDepth(DEPTH.smoke);
-    this.fire = scene.add
-      .particles(0, 0, 'flame', {
-        emitting: false, lifespan: { min: 320, max: 700 }, speed: { min: 20, max: 190 }, gravityY: -90, rotate: { min: 0, max: 360 },
-        scale: { start: 0.55, end: 1.15, ease: 'Quad.easeOut' }, alpha: { start: 1, end: 0, ease: 'Cubic.easeIn' }, color: [0xffffd0, 0xffd23e, 0xff8a1f, 0xd6391a, 0x4a2a26],
-      })
-      .setDepth(DEPTH.sky);
     this.label = addText(scene, width / 2, title + 385, this.message(), 52, { color: COLORS.title });
 
     scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer, targets: unknown[]) => {
-      if (targets.length === 0) this.shoot(pointer.worldX, Math.min(pointer.worldY, this.ground - 60));
+      // Niżej jest tor. Tam strzela karabin z titleCar.ts.
+      if (targets.length === 0 && pointer.worldY < this.ground) this.shoot(pointer.worldX, pointer.worldY);
     });
     for (let i = 0; i < PLANES; i++) scene.time.delayedCall(i * 1300, () => this.addPlane());
     // Dopóki nikt nie strzela, rakiety startują same i wybuchają jak fajerwerki.
@@ -135,7 +123,7 @@ export class PlaneGame {
   }
 
   private message(): string {
-    if (this.score === 0) return progress.planes ? t('Zestrzel samoloty! Rekord: {best}', { best: progress.planes }) : t('Zestrzel samoloty!');
+    if (this.score === 0) return progress.planes ? t('Zestrzel samoloty i auto! Rekord: {best}', { best: progress.planes }) : t('Zestrzel samoloty i auto!');
     return t('Zestrzelone: {score}   Rekord: {best}', { score: this.score, best: progress.planes });
   }
 
@@ -230,7 +218,7 @@ export class PlaneGame {
       image.y = plane.height + Math.sin(now * 0.002 + plane.height) * 16;
       if (plane.lives < plane.kind.lives && now > plane.nextSmoke) {
         plane.nextSmoke = now + 110;
-        this.smoke.emitParticleAt(image.x, image.y - 10, 1);
+        this.blasts.smoke.emitParticleAt(image.x, image.y - 10, 1);
       }
       const { width } = this.scene.scale;
       const drop = plane.drops[0];
@@ -247,13 +235,13 @@ export class PlaneGame {
     image.rotation += Math.sign(plane.speed) * 2.6 * seconds;
     if (now > plane.nextSmoke) {
       plane.nextSmoke = now + 35;
-      this.smoke.emitParticleAt(image.x, image.y, 1);
-      this.fire.emitParticleAt(image.x - Math.sign(plane.speed) * 25, image.y, 1);
+      this.blasts.smoke.emitParticleAt(image.x, image.y, 1);
+      this.blasts.fire.emitParticleAt(image.x - Math.sign(plane.speed) * 25, image.y, 1);
     }
     if (image.y < this.ground) return;
     sound.crash(300);
-    this.explode(image.x, image.y, 1.5 * plane.kind.scale, plane.color);
-    this.burnWreck(image.x, image.y);
+    this.blasts.explode(image.x, image.y, 1.5 * plane.kind.scale, plane.color);
+    this.blasts.burnWreck(image.x, image.y);
     this.replace(plane);
   }
 
@@ -283,7 +271,7 @@ export class PlaneGame {
     if (image.y < this.ground) return;
     // Dopóki nikt nie gra, bomby wybuchają po cichu.
     if (this.started) sound.crash(160 * bomb.scale);
-    this.explode(image.x, this.ground, 0.65 * bomb.scale, 0x6b4a2f);
+    this.blasts.explode(image.x, this.ground, 0.65 * bomb.scale, 0x6b4a2f);
     this.removeBomb(bomb);
   }
 
@@ -348,7 +336,7 @@ export class PlaneGame {
     const hit = this.started && [...this.planes, ...this.pilots, ...this.bombs].find((p) => canBeHit(p) && Math.hypot(p.image.x - image.x, p.image.y - image.y) < hitRadius(p));
     if (!hit && distance > move) return;
 
-    this.explode(image.x, image.y, hit ? 1.2 : 0.8, rocket.color);
+    this.blasts.explode(image.x, image.y, hit ? 1.2 : 0.8, rocket.color);
     image.destroy();
     this.rockets = this.rockets.filter((other) => other !== rocket);
     if (!hit) return;
@@ -376,7 +364,9 @@ export class PlaneGame {
     this.addPilot(plane.image.x, plane.image.y);
   }
 
-  private addPoint(): void {
+  /** Punkt za samolot, bombę, spadochron albo auto. */
+  addPoint(): void {
+    this.started = true;
     this.score++;
     if (this.score > progress.planes) {
       progress.planes = this.score;
@@ -443,47 +433,6 @@ export class PlaneGame {
     pilot.main.setVisible(false);
     sound.crash(250);
     this.addPoint();
-  }
-
-  /** Kula ognia, dym i lecące odłamki. */
-  private explode(x: number, y: number, size: number, color: number): void {
-    const { scene } = this;
-    const flash = scene.add.circle(x, y, 70 * size, 0xfffbe0).setDepth(DEPTH.sky);
-    scene.tweens.add({ targets: flash, scale: 1.7, alpha: 0, duration: 160, onComplete: () => flash.destroy() });
-    const wave = scene.add.circle(x, y, 60 * size).setStrokeStyle(12, 0xffe3a0, 0.9).setDepth(DEPTH.sky);
-    scene.tweens.add({ targets: wave, scale: 3.4, alpha: 0, duration: 380, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
-    // Najpierw ogień, a z niego wyrastają kłęby dymu.
-    const scatter = (emitter: Phaser.GameObjects.Particles.ParticleEmitter, count: number, reach: number) => {
-      for (let i = 0; i < count; i++) {
-        const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-        const distance = Math.sqrt(Math.random()) * reach * size;
-        emitter.emitParticleAt(x + Math.cos(angle) * distance, y + Math.sin(angle) * distance * 0.8, 1);
-      }
-    };
-    scatter(this.fire, Math.round(16 * size), 65);
-    scatter(this.smoke, Math.round(7 * size), 50);
-    scene.time.delayedCall(130, () => scatter(this.smoke, Math.round(8 * size), 85));
-    for (let i = 0; i < 9 * size; i++) {
-      const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
-      const reach = Phaser.Math.Between(110, 260) * size;
-      const piece = scene.add.rectangle(x, y, Phaser.Math.Between(10, 26), 9, i % 2 ? color : 0x30343f).setDepth(DEPTH.sky);
-      scene.tweens.add({ targets: piece, x: x + Math.cos(angle) * reach, angle: Phaser.Math.Between(300, 900), duration: 900 });
-      scene.tweens.add({ targets: piece, y: y + Math.sin(angle) * reach * 0.6 - 60, duration: 330, ease: 'Quad.easeOut' });
-      scene.tweens.add({ targets: piece, y: y + Math.sin(angle) * reach * 0.6 + 320, alpha: 0, delay: 330, duration: 570, ease: 'Quad.easeIn', onComplete: () => piece.destroy() });
-    }
-  }
-
-  /** Wrak jeszcze chwilę płonie na ziemi. */
-  private burnWreck(x: number, y: number): void {
-    this.scene.time.addEvent({
-      delay: 85,
-      repeat: 34,
-      callback: () => {
-        const spot = x + Phaser.Math.Between(-28, 28);
-        if (Math.random() < 0.7) this.fire.emitParticleAt(spot, y, 1);
-        this.smoke.emitParticleAt(spot, y - 30, 1);
-      },
-    });
   }
 }
 

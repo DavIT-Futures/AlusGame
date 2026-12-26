@@ -1,4 +1,3 @@
-import type * as Phaser from 'phaser';
 import type { CarShape, CarSpec } from './cars';
 import { sortable, type FaceTree } from './faceTree';
 import { RISE, shade, TILT, toNumber, TURN, type ScreenPoint } from './iso';
@@ -88,7 +87,7 @@ class Builder {
 
   wheels(front: number, rear: number, y: number, radius: number, width: number, rim = RIM): void {
     const sides = 12;
-    for (const x of [front, rear]) {
+    for (const x of new Set([front, rear])) {
       for (const side of [-1, 1]) {
         const inner = side * (y - width);
         const outer = side * y;
@@ -364,6 +363,105 @@ const MODELS: Record<CarShape, (b: Builder, color: number, accent: number) => vo
     b.spoiler(-66, 24, 62, 16, accent);
     for (const side of [-1, 1]) b.box(-68, side * 31, 28, 20, 3, 18, color);
   },
+  limo(b, color, accent) {
+    const body = SEDAN.body.map(([x, ...rest]): Section => [x * 1.2, ...rest]);
+    roadCar(b, color, { ...SEDAN, body, cabin: [-62, -46, 22, 42], wheels: [54, -54, 34, 14, 11] });
+    b.onSides(32, [[-76, 18], [72, 18], [72, 21], [-76, 21]], accent);
+    b.box(-14, 0, 50, 26, 20, 2, GLASS);
+    b.lights(82, -82, 18, 17);
+  },
+  icecream(b, color, accent) {
+    b.wheels(40, -40, 34, 14, 11);
+    b.loft([[-66, 31, 9, 52, 28, 57], [26, 31, 9, 52, 28, 57], [48, 30, 9, 34, 27, 40], [62, 27, 9, 24, 23, 29]], (part, i) => (part === 'top' && i === 1 ? GLASS : color));
+    b.onSides(31, [[-66, 9], [60, 9], [60, 18], [-66, 18]], accent);
+    b.onSides(31, [[-46, 28], [6, 28], [6, 47], [-46, 47]], 0x7a3b5c);
+    // Markiza w paski nad okienkiem.
+    for (let k = 0; k < 6; k++) for (const side of [-1, 1]) b.box(-42 + k * 9, side * 35, 47, 9, 9, 4, k % 2 ? 0xffffff : 0xe63946);
+    // Wielki lód na dachu.
+    b.loft([[-34, 1, 60, 66, 1, 68], [-6, 11, 58, 68, 9, 79]], 0xd9974a);
+    b.loft([[-6, 11, 58, 70, 8, 80], [4, 15, 57, 72, 10, 84], [14, 10, 60, 70, 6, 79]], 0xfff3d6);
+    b.loft([[12, 9, 61, 71, 6, 78], [21, 11, 60, 71, 7, 80], [29, 6, 64, 69, 4, 75]], 0x9be3c1);
+    b.lights(62.6, -66.6, 18, 17);
+  },
+  hotdog(b, color, accent) {
+    b.wheels(42, -42, 34, 14, 11);
+    // Bułka po bokach, parówka w środku.
+    b.loft([[-62, 22, 9, 24, 14, 30], [-48, 32, 8, 30, 20, 38], [44, 32, 8, 30, 20, 38], [60, 22, 9, 24, 14, 30]], accent);
+    b.loft([[-80, 7, 30, 38, 6, 44], [-70, 14, 26, 42, 9, 52], [66, 14, 26, 42, 9, 52], [80, 7, 30, 38, 6, 44]], color);
+    for (let k = 0; k < 9; k++) b.box(-54 + k * 12, k % 2 ? 5 : -5, 52, 14, 5, 3, 0xffd21f);
+    b.box(28, 0, 50, 20, 19, 12, GLASS);
+    b.lights(60.6, -62.6, 15, 16);
+  },
+  tractor(b, color, accent) {
+    b.wheels(-34, -34, 40, 28, 17, accent);
+    b.wheels(44, 44, 32, 16, 11, accent);
+    b.box(2, 0, 18, 100, 20, 10, DARK);
+    b.loft([[-2, 17, 24, 42, 14, 48], [52, 15, 24, 40, 12, 45], [60, 12, 26, 36, 10, 41]], color);
+    b.face([[60.6, -10, 27], [60.6, 10, 27], [60.6, 9, 38], [60.6, -9, 38]], DARK, [0, 0, 30]);
+    b.loft([[-44, 21, 30, 48, 20, 74], [-4, 21, 30, 48, 18, 74]], GLASS);
+    b.box(-24, 0, 74, 48, 46, 5, color);
+    for (const side of [-1, 1]) b.box(-34, side * 31, 56, 46, 16, 4, color);
+    b.box(34, 9, 45, 5, 5, 26, 0x8a92a0);
+    b.lights(60.8, -44.6, 8, 40, 6, 5);
+  },
+  tank(b, color, accent) {
+    for (const side of [-1, 1]) {
+      const track = ([[-70, 6, 12, 20, 6, 22], [-60, 6, 2, 25, 6, 27], [58, 6, 2, 25, 6, 27], [70, 6, 12, 20, 6, 22]] as const);
+      for (let i = 0; i < track.length - 1; i++) {
+        const [p, q] = [track[i]!, track[i + 1]!];
+        b.box((p[0] + q[0]) / 2, side * 29, Math.max(p[2], q[2]) - 4, q[0] - p[0], 15, 22, TYRE);
+      }
+      for (let x = -48; x <= 48; x += 24) b.box(x, side * 37, 6, 15, 1.5, 14, 0x596070);
+    }
+    b.loft([[-64, 24, 14, 30, 22, 34], [40, 24, 14, 32, 22, 36], [66, 22, 14, 20, 20, 23]], color);
+    b.loft([[-34, 14, 35, 46, 12, 52], [-22, 21, 35, 48, 16, 56], [10, 21, 35, 48, 16, 56], [22, 13, 35, 44, 10, 49]], shade(color, 1.08));
+    b.box(-10, 5, 56, 16, 15, 4, accent);
+    b.box(52, 0, 41, 64, 6, 6, shade(color, 0.8));
+    b.box(84, 0, 39.5, 9, 9, 9, DARK);
+    b.onSides(21, [[-14, 40], [-4, 40], [-4, 48], [-14, 48]], accent);
+    b.lights(66.6, -64.6, 16, 16, 6, 5);
+  },
+  truck(b, color, accent) {
+    b.wheels(50, -46, 35, 16, 12);
+    b.wheels(-14, -14, 35, 16, 12);
+    b.box(0, 0, 12, 144, 40, 8, DARK);
+    b.loft([[-78, 33, 20, 70, 32, 73], [22, 33, 20, 70, 32, 73]], 0xe9edf3);
+    b.onSides(33, [[-76, 34], [20, 48], [20, 60], [-76, 46]], accent);
+    b.onSides(33, [[-76, 26], [20, 40], [20, 45], [-76, 31]], color);
+    b.loft([[30, 31, 12, 52, 27, 64], [58, 31, 12, 50, 27, 60], [74, 30, 12, 34, 27, 38]], (part, i) => (part === 'top' && i === 1 ? GLASS : color));
+    b.onSides(31, [[38, 36], [58, 36], [58, 52], [38, 54]], GLASS);
+    b.box(36, 0, 64, 12, 40, 8, accent);
+    for (const side of [-1, 1]) b.box(26, side * 30, 20, 5, 5, 56, 0xb7bec9);
+    b.lights(74.8, -78.8, 20, 18);
+  },
+  dragster(b, color, accent) {
+    b.wheels(-44, -44, 40, 24, 22, accent);
+    b.wheels(66, 66, 22, 11, 6, accent);
+    b.loft([[-64, 12, 12, 30, 9, 36], [-34, 16, 9, 32, 12, 40], [-6, 14, 9, 24, 11, 28], [84, 4, 8, 13, 3, 15]], color);
+    b.stripe([[-6, 14, 9, 24, 11, 28], [84, 4, 8, 13, 3, 15]], 0, 5, accent);
+    b.box(66, 0, 10, 4, 40, 3, DARK);
+    // Silnik na wierzchu i rury.
+    b.box(-14, 0, 28, 24, 20, 13, 0x8a92a0);
+    b.box(-14, 0, 41, 16, 12, 9, accent);
+    for (const side of [-1, 1]) for (let k = 0; k < 3; k++) b.box(-22 + k * 8, side * 14, 30, 4, 11, 5, 0xe8ebf0);
+    b.box(-40, 0, 38, 14, 17, 12, GLASS);
+    b.spoiler(-68, 34, 66, 26, accent);
+  },
+  jet(b, color, accent) {
+    b.wheels(40, -36, 25, 12, 9);
+    b.loft([[-70, 12, 13, 26, 10, 32], [-50, 18, 10, 30, 14, 38], [16, 16, 10, 28, 12, 35], [56, 10, 11, 21, 7, 26], [88, 1.5, 15, 17, 1, 18]], (_part, i) => (i === 3 ? toNumber('#e63946') : color));
+    b.loft([[-20, 9, 34, 36, 7, 38], [-6, 10, 34, 38, 6, 50], [14, 9, 33, 36, 5, 46], [34, 5, 27, 30, 3, 32]], GLASS);
+    // Skrzydła i stateczniki.
+    for (const side of [-1, 1]) {
+      const at = (x: number, y: number, z: number): Vec => [x, side * y, z];
+      for (const [z, inside] of [[23, 30], [19, 10]] as const) b.face([at(16, 15, z), at(-26, 46, z), at(-46, 46, z), at(-40, 15, z)], z > 20 ? accent : shade(accent, 0.7), [-20, side * 28, z > 20 ? z - inside : z + inside]);
+      b.face([at(16, 15, 19), at(-26, 46, 19), at(-26, 46, 23), at(16, 15, 23)], accent, [-30, side * 15, 21]);
+      b.face([at(-26, 46, 19), at(-46, 46, 19), at(-46, 46, 23), at(-26, 46, 23)], accent, [-30, 0, 21]);
+      b.box(-60, side * 9, 34, 20, 3, 22, accent);
+    }
+    b.face([[-70.6, -9, 15], [-70.6, 9, 15], [-70.6, 9, 29], [-70.6, -9, 29]], 0xff8c2b, [0, 0, 20]);
+    b.face([[-71.2, -5, 18], [-71.2, 5, 18], [-71.2, 5, 26], [-71.2, -5, 26]], 0xffe08a, [0, 0, 20]);
+  },
 };
 
 const models = new Map<string, CarModel>();
@@ -379,6 +477,9 @@ export function carModel(spec: CarSpec): CarModel {
   }
   return model;
 }
+
+/** To, czym można narysować auto: obiekt gry albo zwykłe płótno. */
+export type Brush = { fillStyle(color: number, alpha?: number): unknown; fillTriangle(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): unknown };
 
 export interface Pose {
   /** Kierunek jazdy na mapie, w radianach. */
@@ -412,7 +513,7 @@ const VIEWER: Vec = [0, RISE, TILT];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Rysuje auto wokół punktu (0, 0) obiektu, który jest środkiem auta na ziemi. */
-export function drawCar(g: Phaser.GameObjects.Graphics, model: CarModel, pose: Pose): void {
+export function drawCar(g: Brush, model: CarModel, pose: Pose): void {
   const turn = turner(pose);
   const scale = pose.scale ?? 1;
   const [ax, ay, az] = [turn([1, 0, 0]), turn([0, 1, 0]), turn([0, 0, 1])];
@@ -440,7 +541,7 @@ export function drawCar(g: Phaser.GameObjects.Graphics, model: CarModel, pose: P
 }
 
 /** Cień: obrys auta położony płasko na ziemi. */
-export function drawShadow(g: Phaser.GameObjects.Graphics, { angle, scale = 1 }: Pose): void {
+export function drawShadow(g: Brush, { angle, scale = 1 }: Pose): void {
   const turn = turner({ angle });
   const outline: Vec[] = [[-72, -30, 0], [-62, -39, 0], [60, -39, 0], [74, -26, 0], [74, 26, 0], [60, 39, 0], [-62, 39, 0], [-72, 30, 0]];
   const points = outline.map((p) => {
@@ -451,7 +552,7 @@ export function drawShadow(g: Phaser.GameObjects.Graphics, { angle, scale = 1 }:
   fan(g, points);
 }
 
-function fan(g: Phaser.GameObjects.Graphics, points: readonly ScreenPoint[]): void {
+function fan(g: Brush, points: readonly ScreenPoint[]): void {
   const a = points[0]!;
   for (let i = 1; i < points.length - 1; i++) {
     const [b, c] = [points[i]!, points[i + 1]!];
