@@ -7,7 +7,19 @@ import { addText } from '../ui';
 
 /** Mini gra na ekranie tytułowym: rakiety kontra samoloty. */
 
+/** Małe samoloty są szybkie, a duże wolne, wytrzymują dwa trafienia i mają najwięcej bomb. */
+const KINDS = [
+  { scale: 0.62, speed: 1.35, lives: 1, bombs: 1, bombScale: 1, share: 3 },
+  { scale: 1, speed: 1, lives: 1, bombs: 2, bombScale: 1.3, share: 3 },
+  { scale: 1.2, speed: 0.68, lives: 2, bombs: 4, bombScale: 1.6, share: 2 },
+];
+type Kind = (typeof KINDS)[number];
+
 interface Plane {
+  kind: Kind;
+  lives: number;
+  /** Miejsca na ekranie, nad którymi samolot zrzuci kolejne bomby. */
+  drops: number[];
   image: Phaser.GameObjects.Container;
   propeller: Phaser.GameObjects.Ellipse;
   /** Prędkość w poziomie, ze znakiem kierunku lotu. */
@@ -29,7 +41,14 @@ interface Pilot {
   stateSince: number;
 }
 
-type Target = Plane | Pilot;
+interface Bomb {
+  image: Phaser.GameObjects.Graphics;
+  scale: number;
+  speed: number;
+  fallSpeed: number;
+}
+
+type Target = Plane | Pilot | Bomb;
 
 interface Rocket {
   image: Phaser.GameObjects.Container;
@@ -52,6 +71,7 @@ const PLANE_COLORS = [0xe63946, 0xffb703, 0x3fb562, 0x58b7f0, 0xff6fb5, 0xf4f7fb
 export class PlaneGame {
   private planes: Plane[] = [];
   private pilots: Pilot[] = [];
+  private bombs: Bomb[] = [];
   private rockets: Rocket[] = [];
   private readonly fire: Phaser.GameObjects.Particles.ParticleEmitter;
   /** Drobny ślad za rakietą. */
@@ -110,6 +130,7 @@ export class PlaneGame {
     const seconds = Math.min(delta, 60) / 1000;
     for (const plane of [...this.planes]) this.movePlane(plane, seconds);
     for (const pilot of [...this.pilots]) this.movePilot(pilot, seconds);
+    for (const bomb of [...this.bombs]) this.moveBomb(bomb, seconds);
     for (const rocket of [...this.rockets]) this.moveRocket(rocket, seconds);
   }
 
@@ -125,14 +146,47 @@ export class PlaneGame {
     const [from, to] = Phaser.Utils.Array.GetRandom(this.lanes as [number, number][]);
     const height = Phaser.Math.Between(from, to);
     const color = Phaser.Utils.Array.GetRandom(PLANE_COLORS);
-    const propeller = scene.add.ellipse(83, 2, 9, 66, 0xffffff, 0.75);
+    const kind = Phaser.Utils.Array.GetRandom(KINDS.flatMap((k) => Array<Kind>(k.share).fill(k)));
+    const big = kind.lives > 1;
+    const propeller = scene.add.ellipse(big ? 62 : 83, big ? 16 : 2, 9, 66, 0xffffff, 0.75);
     const image = scene.add
-      .container(direction > 0 ? -140 : width + 140, height, [this.drawPlane(color), propeller])
+      .container(direction > 0 ? -140 : width + 140, height, [big ? this.drawBomber(color) : this.drawPlane(color), propeller])
       .setDepth(DEPTH.sky)
-      .setScale(direction, 1);
+      .setScale(direction * kind.scale, kind.scale);
     // Z każdym trafieniem kolejne samoloty lecą trochę szybciej.
-    const speed = direction * (Phaser.Math.Between(170, 260) + Math.min(this.score, 40) * 8);
-    this.planes.push({ image, propeller, speed, height, color, falling: false, fallSpeed: 0, nextSmoke: 0 });
+    const speed = direction * (Phaser.Math.Between(170, 260) + Math.min(this.score, 40) * 8) * kind.speed;
+    // Duży samolot zrzuca bomby jedną za drugą, więc ich miejsca leżą blisko siebie.
+    const first = Phaser.Math.Between(120, width - 120 - (kind.bombs - 1) * 110);
+    const drops = Array.from({ length: kind.bombs }, (_, i) => first + i * 110);
+    if (direction < 0) drops.reverse();
+    this.planes.push({ kind, lives: kind.lives, drops, image, propeller, speed, height, color, falling: false, fallSpeed: 0, nextSmoke: 0 });
+  }
+
+  /** Duży bombowiec z boku, dziobem w prawo. */
+  private drawBomber(color: number): Phaser.GameObjects.Graphics {
+    const dark = Phaser.Display.Color.IntegerToColor(color).darken(28).color;
+    const g = this.scene.add
+      .graphics()
+      .fillStyle(dark)
+      .fillTriangle(-88, -8, -128, -82, -70, -14)
+      .fillStyle(color)
+      .fillEllipse(0, 0, 250, 62)
+      .fillTriangle(-60, -28, -132, -12, -60, 24)
+      .fillStyle(0xffffff, 0.3)
+      .fillEllipse(4, -14, 200, 14)
+      // Oszklona kabina i okienka.
+      .fillStyle(0xbfe6ff)
+      .fillEllipse(88, -12, 46, 26);
+    for (let x = -50; x <= 46; x += 24) g.fillCircle(x, -7, 7);
+    return g
+      .fillStyle(0xffffff)
+      .fillCircle(-84, 2, 13)
+      .fillStyle(dark)
+      .fillCircle(-84, 2, 6)
+      .fillEllipse(-4, 16, 150, 18)
+      .fillRoundedRect(4, 5, 54, 24, 10)
+      .fillStyle(0x30343f)
+      .fillCircle(58, 16, 8);
   }
 
   /** Samolot z boku, dziobem w prawo. */
@@ -174,7 +228,16 @@ export class PlaneGame {
     image.x += plane.speed * seconds;
     if (!plane.falling) {
       image.y = plane.height + Math.sin(now * 0.002 + plane.height) * 16;
+      if (plane.lives < plane.kind.lives && now > plane.nextSmoke) {
+        plane.nextSmoke = now + 110;
+        this.smoke.emitParticleAt(image.x, image.y - 10, 1);
+      }
       const { width } = this.scene.scale;
+      const drop = plane.drops[0];
+      if (drop !== undefined && (image.x - drop) * plane.speed > 0) {
+        plane.drops.shift();
+        this.dropBomb(plane);
+      }
       if (image.x < -150 || image.x > width + 150) this.replace(plane);
       return;
     }
@@ -189,9 +252,44 @@ export class PlaneGame {
     }
     if (image.y < this.ground) return;
     sound.crash(300);
-    this.explode(image.x, image.y, 1.5, plane.color);
+    this.explode(image.x, image.y, 1.5 * plane.kind.scale, plane.color);
     this.burnWreck(image.x, image.y);
     this.replace(plane);
+  }
+
+  private dropBomb(plane: Plane): void {
+    const scale = plane.kind.bombScale;
+    const image = this.scene.add
+      .graphics({ x: plane.image.x, y: plane.image.y + 30 * plane.kind.scale })
+      .fillStyle(0xe63946)
+      .fillTriangle(-34, -15, -34, 15, -8, 0)
+      .fillStyle(0x8f9bb3)
+      .fillEllipse(0, 0, 54, 28)
+      .fillStyle(0xffd23e)
+      .fillRect(-9, -13, 6, 26)
+      .fillStyle(0xffffff, 0.4)
+      .fillEllipse(6, -6, 24, 6)
+      .setDepth(DEPTH.sky)
+      .setScale(scale);
+    this.bombs.push({ image, scale, speed: plane.speed * 0.6, fallSpeed: 40 });
+  }
+
+  private moveBomb(bomb: Bomb, seconds: number): void {
+    const { image } = bomb;
+    bomb.fallSpeed += 420 * seconds;
+    image.x += bomb.speed * seconds;
+    image.y += bomb.fallSpeed * seconds;
+    image.rotation = Math.atan2(bomb.fallSpeed, bomb.speed);
+    if (image.y < this.ground) return;
+    // Dopóki nikt nie gra, bomby wybuchają po cichu.
+    if (this.started) sound.crash(160 * bomb.scale);
+    this.explode(image.x, this.ground, 0.65 * bomb.scale, 0x6b4a2f);
+    this.removeBomb(bomb);
+  }
+
+  private removeBomb(bomb: Bomb): void {
+    bomb.image.destroy();
+    this.bombs = this.bombs.filter((other) => other !== bomb);
   }
 
   private replace(plane: Plane): void {
@@ -204,7 +302,7 @@ export class PlaneGame {
     if (this.rockets.length >= MAX_ROCKETS) return;
     this.started = true;
     const near = ({ image }: Target) => Math.hypot(image.x - x, image.y - y);
-    const targets: Target[] = [...this.planes, ...this.pilots].filter(canBeHit);
+    const targets: Target[] = [...this.planes, ...this.pilots, ...this.bombs].filter(canBeHit);
     const prey = targets.filter((target) => near(target) < AIM).sort((a, b) => near(a) - near(b))[0] ?? null;
     sound.jump();
     this.launch(x, y, prey);
@@ -247,7 +345,7 @@ export class PlaneGame {
       rocket.nextSmoke = now + 30;
       this.trail.emitParticleAt(image.x - Math.cos(angle) * 68, image.y - Math.sin(angle) * 68, 1);
     }
-    const hit = this.started && [...this.planes, ...this.pilots].find((p) => canBeHit(p) && Math.hypot(p.image.x - image.x, p.image.y - image.y) < HIT);
+    const hit = this.started && [...this.planes, ...this.pilots, ...this.bombs].find((p) => canBeHit(p) && Math.hypot(p.image.x - image.x, p.image.y - image.y) < hitRadius(p));
     if (!hit && distance > move) return;
 
     this.explode(image.x, image.y, hit ? 1.2 : 0.8, rocket.color);
@@ -255,10 +353,20 @@ export class PlaneGame {
     this.rockets = this.rockets.filter((other) => other !== rocket);
     if (!hit) return;
     if ('propeller' in hit) this.shootDown(hit);
-    else this.popParachute(hit);
+    else if ('state' in hit) this.popParachute(hit);
+    else {
+      sound.crash(300);
+      this.addPoint();
+      this.removeBomb(hit);
+    }
   }
 
   private shootDown(plane: Plane): void {
+    if (--plane.lives > 0) {
+      // Duży samolot po pierwszym trafieniu dymi i leci dalej.
+      sound.crash(350);
+      return;
+    }
     plane.falling = true;
     plane.fallSpeed = -120;
     plane.speed *= 0.7;
@@ -379,4 +487,5 @@ export class PlaneGame {
   }
 }
 
-const canBeHit = (target: Target) => ('propeller' in target ? !target.falling : target.state === 'main');
+const canBeHit = (target: Target) => ('propeller' in target ? !target.falling : 'state' in target ? target.state === 'main' : true);
+const hitRadius = (target: Target) => ('propeller' in target ? HIT * Math.max(0.8, target.kind.scale) : 'state' in target ? HIT : 55);
