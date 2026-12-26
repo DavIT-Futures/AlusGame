@@ -1,5 +1,4 @@
 import * as Phaser from 'phaser';
-import { t } from '../i18n';
 import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { sound } from '../racing/sound';
@@ -290,10 +289,6 @@ export class RaceScene extends Phaser.Scene {
       case 'jump':
         sound.jump();
         this.popText(spot.x, spot.y, 'Hop!', '#ffffff');
-        break;
-      case 'spin':
-        sound.pickup();
-        this.popText(spot.x, spot.y - 60, t('Obrót! +{coins}', { coins: event.coins }), '#ffd166');
         break;
       case 'hot':
         sound.beep();

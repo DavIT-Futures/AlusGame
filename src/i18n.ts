@@ -162,7 +162,6 @@ const ENGLISH: Record<string, string> = {
   'Silnik przegrzany!': 'Engine overheated!',
   'Gorący silnik!\nPrzyhamuj': 'Hot engine!\nHit the brakes',
   'Hop!': 'Jump!',
-  'Obrót! +{coins}': 'Spin! +{coins}',
   'Paliwo!': 'Fuel!',
   'Naprawione!': 'Repaired!',
   'Pauza': 'Paused',
