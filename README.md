@@ -1,6 +1,6 @@
 # Alus Game
 
-Gra, którą wymyśla Aluś. Na razie jest ekran tytułowy, gotowy na pierwszy pomysł.
+Gra, którą wymyśla Aluś. Pierwsza gra to Wyścigi: samochody 2D widziane z góry, z garażem, przeszkodami, paliwem i uszkodzeniami.
 
 - **Strona projektu:** https://davit-futures.github.io/AlusGame/
 - **Aplikacja na Androida:** [najnowszy plik APK](https://github.com/DavIT-Futures/AlusGame/releases/latest/download/AlusGame.apk)
@@ -19,7 +19,13 @@ npm run dev
 
 ## Gdzie co jest
 
-- `src/scenes/`: ekrany gry. Teraz jest tam tylko ekran tytułowy.
+- `src/scenes/`: ekrany: tytułowy, garaż, wyścig oraz liczniki z przyciskami.
+- `src/racing/cars.ts`: lista aut i ich cechy.
+- `src/racing/levels.ts`: poziomy trudności.
+- `src/racing/track.ts`: tory. Nowy tor to lista punktów, przez które biegnie droga.
+- `src/racing/world.ts`: zasady jazdy, przeszkody, rywale, paliwo i uszkodzenia.
+- `src/racing/textures.ts`: rysunki aut, drogi i przeszkód.
+- `src/ui.ts`: wspólne napisy i przyciski.
 - `src/theme.ts` i `src/links.ts`: kolory, czcionka i adresy linków.
 - `public/mascot.svg`: bohater z ekranu tytułowego.
 - `site/`: strona projektu.

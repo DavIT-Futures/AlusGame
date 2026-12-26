@@ -2,9 +2,10 @@ import * as Phaser from 'phaser';
 import { version } from '../../package.json';
 import { PROJECT_URL, PUBLISHER_URL } from '../links';
 import { COLORS, FONT } from '../theme';
+import { addButton } from '../ui';
 import { confirmStarted, type Update } from '../updates';
 
-/** Ekran tytułowy. Tu pojawi się wybór gier. */
+/** Ekran tytułowy z wyborem gier. */
 export class TitleScene extends Phaser.Scene {
   constructor() {
     super('title');
@@ -79,14 +80,11 @@ export class TitleScene extends Phaser.Scene {
       .setScale(0);
     this.tweens.add({ targets: title, scale: 1, duration: 700, ease: 'Back.easeOut' });
 
-    this.add
-      .text(width / 2, height * 0.17 + 165, 'Pierwsza gra już wkrótce!', {
-        fontFamily: FONT,
-        fontSize: 64,
-        fontStyle: 'bold',
-        color: COLORS.text,
-      })
-      .setOrigin(0.5);
+    addButton(this, width / 2, height * 0.17 + 240, 640, 'Wyścigi', () => this.scene.start('garage'), {
+      height: 180,
+      fontSize: 92,
+      primary: true,
+    });
   }
 
   private addMascot(): void {
@@ -122,7 +120,7 @@ export class TitleScene extends Phaser.Scene {
   private addFireworks(): void {
     const { width, height } = this.scale;
     this.add
-      .text(width / 2, height * 0.17 + 255, 'Dotknij nieba!', {
+      .text(width / 2, height * 0.17 + 385, 'Dotknij nieba!', {
         fontFamily: FONT,
         fontSize: 52,
         fontStyle: 'bold',
@@ -161,12 +159,12 @@ export class TitleScene extends Phaser.Scene {
   private addFooter(): void {
     const { width, height } = this.scale;
     const open = (url: string) => () => window.open(url, '_blank', 'noopener');
-    this.addButton(width / 2 - 245, height - 320, 460, 'Strona projektu', open(PROJECT_URL));
-    this.addButton(width / 2 + 245, height - 320, 460, 'DavIT Futures', open(PUBLISHER_URL));
+    addButton(this, width / 2 - 245, height - 320, 460, 'Strona projektu', open(PROJECT_URL));
+    addButton(this, width / 2 + 245, height - 320, 460, 'DavIT Futures', open(PUBLISHER_URL));
 
     const update = this.registry.get('update') as Update | undefined;
     if (update) {
-      this.addButton(width / 2, height - 165, 950, `Jest nowa wersja ${update.version}! Dotknij`, update.apply);
+      addButton(this, width / 2, height - 165, 950, `Jest nowa wersja ${update.version}! Dotknij`, update.apply);
       return;
     }
     this.add
@@ -177,28 +175,5 @@ export class TitleScene extends Phaser.Scene {
         color: COLORS.titleOutline,
       })
       .setOrigin(0.5);
-  }
-
-  private addButton(x: number, y: number, width: number, label: string, onPress: () => void): void {
-    const height = 130;
-    const background = this.add
-      .graphics()
-      .fillStyle(COLORS.button)
-      .fillRoundedRect(-width / 2, -height / 2, width, height, 40)
-      .lineStyle(6, COLORS.buttonBorder)
-      .strokeRoundedRect(-width / 2, -height / 2, width, height, 40);
-    const text = this.add
-      .text(0, 4, label, { fontFamily: FONT, fontSize: 52, fontStyle: 'bold', color: COLORS.text })
-      .setOrigin(0.5);
-
-    const button = this.add.container(x, y, [background, text]).setSize(width, height).setInteractive();
-    button.on('pointerdown', () => button.setScale(0.95));
-    button.on('pointerout', () => button.setScale(1));
-    button.on('pointerup', () => {
-      // Przycisk działa tylko wtedy, gdy dotknięcie zaczęło się na tym przycisku.
-      if (button.scale === 1) return;
-      button.setScale(1);
-      onPress();
-    });
   }
 }

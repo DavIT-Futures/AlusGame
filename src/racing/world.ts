@@ -1,0 +1,520 @@
+import { RIVALS, type CarSpec } from './cars';
+import type { Level } from './levels';
+import { angleDiff, ROAD_HALF, type Track } from './track';
+
+/** Cała symulacja wyścigu, bez rysowania. Ekran wyścigu tylko pokazuje to, co tu się dzieje. */
+
+export const LAPS = 3;
+const STEP = 1 / 60;
+const GRAVITY = 1500;
+const COUNTDOWN = 3;
+/** Auto to dwa koła zderzeniowe: z przodu i z tyłu. */
+const CIRCLE_OFFSET = 32;
+const CIRCLE_RADIUS = 35;
+
+export type ItemKind = 'cone' | 'tires' | 'rock' | 'hole' | 'oil' | 'fuel' | 'repair' | 'coin' | 'decor';
+
+export interface Item {
+  kind: ItemKind;
+  x: number;
+  y: number;
+  radius: number;
+  /** Położenie na torze; ozdoby poza drogą go nie mają. */
+  distance: number;
+  offset: number;
+  /** Czas wyścigu, do którego przedmiot jest schowany po zebraniu lub potrąceniu. */
+  hiddenUntil: number;
+  size: number;
+}
+
+export interface Controls {
+  steer: number;
+  gas: boolean;
+  brake: boolean;
+}
+
+export interface Car {
+  spec: CarSpec;
+  x: number;
+  y: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  /** Wysokość nad ziemią po wjechaniu na górkę. */
+  z: number;
+  vz: number;
+  steer: number;
+  fuel: number;
+  health: number;
+  /** Droga przejechana od linii startu, przez wszystkie okrążenia. */
+  progress: number;
+  offset: number;
+  slipUntil: number;
+  lostSince: number | null;
+  stuckSince: number | null;
+  finishedAt: number | null;
+  lane: number;
+  touching: Set<Item>;
+}
+
+export type Ending = 'finish' | 'fuel' | 'crash';
+export type WorldEvent =
+  | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap'; x: number; y: number }
+  | { type: 'hit'; x: number; y: number; power: number }
+  | { type: 'item'; x: number; y: number; item: Item }
+  | { type: 'end'; x: number; y: number; ending: Ending };
+
+const ITEM_RADIUS: Record<ItemKind, number> = {
+  cone: 26, tires: 40, rock: 44, hole: 44, oil: 62, fuel: 48, repair: 48, coin: 44, decor: 46,
+};
+const SOLID: ReadonlySet<ItemKind> = new Set(['tires', 'rock', 'decor']);
+const LANES = [-105, 0, 105];
+
+export class World {
+  time = -COUNTDOWN;
+  readonly player: Car;
+  readonly rivals: Car[];
+  readonly cars: Car[];
+  readonly items: Item[] = [];
+  /** Odległości od startu, w których są górki. */
+  readonly hills: number[];
+  coins = 0;
+  ending: Ending | null = null;
+  private events: WorldEvent[] = [];
+  private leftover = 0;
+  private nextCarHit = 0;
+
+  constructor(
+    readonly track: Track,
+    readonly level: Level,
+    playerSpec: CarSpec,
+    private readonly random: () => number = Math.random,
+  ) {
+    this.rivals = RIVALS.map((spec, i) => this.placeCar(spec, -140 - i * 170, i % 2 ? 80 : -80));
+    this.player = this.placeCar(playerSpec, -140 - RIVALS.length * 170, 80);
+    this.cars = [this.player, ...this.rivals];
+    this.hills = this.findHills(3);
+    this.placeItems();
+    this.placeDecor();
+  }
+
+  get racing(): boolean {
+    return this.time >= 0 && this.ending === null;
+  }
+
+  get lap(): number {
+    return Math.min(LAPS, Math.max(1, Math.floor(this.player.progress / this.track.length) + 1));
+  }
+
+  get place(): number {
+    const mine = this.player;
+    const ahead = this.rivals.filter((rival) =>
+      mine.finishedAt !== null
+        ? rival.finishedAt !== null && rival.finishedAt < mine.finishedAt
+        : rival.finishedAt !== null || rival.progress > mine.progress,
+    );
+    return ahead.length + 1;
+  }
+
+  /** Czy gracz jedzie pod prąd. */
+  get wrongWay(): boolean {
+    const { vx, vy, progress, angle } = this.player;
+    const road = this.track.angleAt(progress);
+    return (
+      Math.hypot(vx, vy) > 120 &&
+      vx * Math.cos(road) + vy * Math.sin(road) < -80 &&
+      Math.abs(angleDiff(angle, road)) > 1.8
+    );
+  }
+
+  /** Przesuwa świat o podany czas i zwraca, co się w tym czasie wydarzyło. */
+  update(seconds: number, controls: Controls): WorldEvent[] {
+    this.events = [];
+    // Po zacięciu telefonu nie nadrabiamy całej przerwy naraz.
+    this.leftover = Math.min(this.leftover + seconds, STEP * 6);
+    while (this.leftover >= STEP) {
+      this.leftover -= STEP;
+      this.step(controls);
+    }
+    return this.events;
+  }
+
+  private step(controls: Controls): void {
+    const before = Math.ceil(this.time);
+    this.time += STEP;
+    if (this.time < 0) {
+      if (Math.ceil(this.time) !== before) this.emit('beep', this.player);
+      return;
+    }
+    if (this.time < STEP) this.emit('go', this.player);
+
+    const idle: Controls = { steer: 0, gas: false, brake: false };
+    this.drive(this.player, this.ending === null ? controls : idle);
+    for (const rival of this.rivals) this.drive(rival, this.autopilot(rival));
+
+    for (let i = 0; i < this.cars.length; i++) {
+      for (let j = i + 1; j < this.cars.length; j++) this.collideCars(this.cars[i]!, this.cars[j]!);
+    }
+    for (const car of this.cars) this.touchItems(car);
+    if (this.ending === null) this.checkEnding();
+  }
+
+  private drive(car: Car, controls: Controls): void {
+    const { spec } = car;
+    const isPlayer = car === this.player;
+    const cos = Math.cos(car.angle);
+    const sin = Math.sin(car.angle);
+    let forward = car.vx * cos + car.vy * sin;
+    let sideways = -car.vx * sin + car.vy * cos;
+
+    car.steer += (controls.steer - car.steer) * Math.min(1, STEP * 9);
+
+    if (car.z > 0 || car.vz > 0) {
+      car.z += car.vz * STEP;
+      car.vz -= GRAVITY * STEP;
+      if (car.z <= 0) {
+        car.z = 0;
+        car.vz = 0;
+        if (isPlayer) this.emit('land', car);
+      }
+    } else {
+      const slipping = this.time < car.slipUntil;
+      const onRoad = Math.abs(car.offset) < ROAD_HALF + 15;
+      const hasFuel = car.fuel > 0;
+      // Mocno uszkodzone auto jedzie wolniej.
+      const condition = car.health > 40 ? 1 : 0.8 + car.health / 200;
+      const top = spec.speed * condition * (onRoad ? 1 : spec.offroad);
+
+      if (controls.gas && hasFuel) {
+        if (forward < top) forward = Math.min(top, forward + spec.accel * (1.15 - 0.75 * Math.max(0, forward / top)) * STEP);
+        if (isPlayer) car.fuel = Math.max(0, car.fuel - (100 / (this.level.fuelSeconds * spec.tank)) * STEP);
+      } else if (!controls.brake) {
+        forward -= Math.sign(forward) * Math.min(Math.abs(forward), (hasFuel ? 200 : 120) * STEP);
+      }
+      if (controls.brake) {
+        if (forward > 0) forward = Math.max(0, forward - 1100 * STEP);
+        else if (!controls.gas && hasFuel) forward = Math.max(-240, forward - 420 * STEP);
+      }
+      if (forward > top) forward = Math.max(top, forward - (onRoad ? 300 : 1300) * STEP);
+
+      const grip = 7.5 * spec.grip * this.track.spec.grip * (slipping ? 0.12 : 1);
+      sideways *= Math.exp(-grip * STEP);
+
+      const turning = Math.min(1, Math.abs(forward) / 260) * Math.sign(forward);
+      car.angle += car.steer * turning * 2.5 * Math.sqrt(spec.grip) * STEP;
+      if (slipping) car.angle += Math.sin(this.time * 13) * 2.2 * STEP;
+    }
+
+    car.vx = forward * cos - sideways * sin;
+    car.vy = forward * sin + sideways * cos;
+    car.x += car.vx * STEP;
+    car.y += car.vy * STEP;
+    this.trackProgress(car);
+    this.rescue(car, controls);
+  }
+
+  /** Kto dodaje gazu i stoi, bo o coś się zaparł, wraca na środek drogi. */
+  private rescue(car: Car, controls: Controls): void {
+    const moving = Math.hypot(car.vx, car.vy) > 50;
+    if (!controls.gas || moving || car.fuel <= 0) car.stuckSince = null;
+    else if (car.stuckSince === null) car.stuckSince = this.time;
+    else if (this.time - car.stuckSince > 1.5) this.respawn(car);
+  }
+
+  private trackProgress(car: Car): void {
+    const { length } = this.track;
+    const previous = car.progress;
+    const place = this.track.locate(car.x, car.y, previous);
+    car.progress = place.distance;
+    car.offset = place.offset;
+
+    if (car.z === 0) {
+      for (const hill of this.hills) {
+        const here = ((car.progress % length) + length) % length;
+        const was = here - (car.progress - previous);
+        const speed = Math.hypot(car.vx, car.vy);
+        if (was < hill && here >= hill && speed > 220 && Math.abs(car.offset) < ROAD_HALF) {
+          car.vz = speed * 0.55;
+          if (car === this.player) this.emit('jump', car);
+        }
+      }
+    }
+
+    const lap = Math.floor(car.progress / length);
+    if (car === this.player && lap > Math.floor(previous / length) && lap > 0 && lap < LAPS) this.emit('lap', car);
+    if (car.progress >= LAPS * length && car.finishedAt === null) car.finishedAt = this.time;
+
+    // Kto zgubi drogę, wraca na nią po chwili.
+    if (Math.abs(car.offset) < 480) car.lostSince = null;
+    else if (car.lostSince === null) car.lostSince = this.time;
+    else if (this.time - car.lostSince > 1.2) this.respawn(car);
+  }
+
+  private respawn(car: Car): void {
+    const spot = this.track.at(car.progress);
+    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, z: 0, vz: 0, offset: 0, lostSince: null, stuckSince: null });
+    car.angle = this.track.angleAt(car.progress);
+    if (car === this.player) this.emit('respawn', car);
+  }
+
+  /** Kierowca komputerowy: patrzy przed siebie, zwalnia przed zakrętem i omija przeszkody. */
+  autopilot(car: Car): Controls {
+    const speed = Math.hypot(car.vx, car.vy);
+    this.chooseLane(car);
+    const target = this.track.at(car.progress + 170 + speed * 0.22, car.lane);
+    const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
+    const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
+    const pace = car === this.player ? 1 : this.level.rivalPace * this.rubberBand(car);
+    const wanted = car.spec.speed * pace * (1 - Math.min(0.4, bend * 0.25));
+    return {
+      steer: Math.max(-1, Math.min(1, turn * 3)),
+      gas: speed < wanted,
+      brake: speed > wanted * 1.2,
+    };
+  }
+
+  /** Rywale lekko czekają na gracza albo go gonią, żeby wyścig był ciekawy. */
+  private rubberBand(car: Car): number {
+    if (car.finishedAt !== null) return 0.6;
+    const lead = car.progress - this.player.progress;
+    return 1 - Math.max(-0.08, Math.min(0.14, lead / 9000));
+  }
+
+  private chooseLane(car: Car): void {
+    const { length } = this.track;
+    const ahead = this.items.filter((item) => {
+      if (item.kind === 'decor' || this.time < item.hiddenUntil) return false;
+      const gap = (((item.distance - car.progress) % length) + length) % length;
+      return gap < 520;
+    });
+    // Komputer jadący za gracza (w testach) zbiera przedmioty, rywale zostawiają je graczowi.
+    const isGood = (item: Item) => item.kind === 'fuel' || item.kind === 'repair' || item.kind === 'coin';
+    const cost = (lane: number) => {
+      let sum = Math.abs(lane - car.lane) * 0.004;
+      for (const item of ahead) {
+        if (Math.abs(item.offset - lane) > item.radius + 42) continue;
+        if (!isGood(item)) sum += 3;
+        else if (car === this.player) sum -= item.kind === 'fuel' ? 2 : 1;
+      }
+      return sum;
+    };
+    car.lane = [car.lane, ...LANES].reduce((best, lane) => (cost(lane) < cost(best) ? lane : best));
+  }
+
+  private collideCars(a: Car, b: Car): void {
+    if (Math.abs(a.z - b.z) > 30 || Math.hypot(a.x - b.x, a.y - b.y) > 150) return;
+    let deepest = 0;
+    let nx = 0;
+    let ny = 0;
+    for (const p of circles(a)) {
+      for (const q of circles(b)) {
+        const distance = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+        const overlap = CIRCLE_RADIUS * 2 - distance;
+        if (overlap > deepest) {
+          deepest = overlap;
+          nx = (q.x - p.x) / distance;
+          ny = (q.y - p.y) / distance;
+        }
+      }
+    }
+    if (deepest === 0) return;
+
+    // Cięższe auto mniej się odbija.
+    const share = b.spec.armor / (a.spec.armor + b.spec.armor);
+    a.x -= nx * deepest * share;
+    a.y -= ny * deepest * share;
+    b.x += nx * deepest * (1 - share);
+    b.y += ny * deepest * (1 - share);
+    const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (closing <= 0) return;
+    const push = closing * 1.5;
+    a.vx -= nx * push * share;
+    a.vy -= ny * push * share;
+    b.vx += nx * push * (1 - share);
+    b.vy += ny * push * (1 - share);
+
+    const player = a === this.player ? a : b === this.player ? b : null;
+    // Przy ocieraniu się uszkodzenia nie sumują się w każdej klatce.
+    if (player && closing > 60 && this.time > this.nextCarHit) {
+      this.nextCarHit = this.time + 0.5;
+      this.damage(player, closing * 0.03);
+      this.events.push({ type: 'hit', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, power: closing });
+    }
+  }
+
+  private touchItems(car: Car): void {
+    for (const item of this.items) {
+      if (this.time < item.hiddenUntil) continue;
+      const near = Math.hypot(item.x - car.x, item.y - car.y) < item.radius + CIRCLE_OFFSET + CIRCLE_RADIUS;
+      const hit = near && circles(car).find((c) => Math.hypot(item.x - c.x, item.y - c.y) < item.radius + CIRCLE_RADIUS * 0.85);
+      if (!hit) {
+        car.touching.delete(item);
+        continue;
+      }
+      if (item.kind === 'fuel' || item.kind === 'repair' || item.kind === 'coin') {
+        if (car === this.player && this.ending === null) this.collect(car, item);
+        continue;
+      }
+      // W powietrzu przelatuje się nad przeszkodami.
+      if (car.z > 14) continue;
+      if (SOLID.has(item.kind)) this.bounce(car, item, hit);
+      else if (!car.touching.has(item)) this.runOver(car, item);
+      car.touching.add(item);
+    }
+  }
+
+  private collect(car: Car, item: Item): void {
+    if (item.kind === 'fuel') car.fuel = Math.min(100, car.fuel + 35);
+    if (item.kind === 'repair') car.health = Math.min(100, car.health + 35);
+    if (item.kind === 'coin') this.coins++;
+    // Moneta jest jedna na wyścig, paliwo i naprawa wracają na następne okrążenie.
+    item.hiddenUntil = item.kind === 'coin' ? Infinity : this.time + 9;
+    this.events.push({ type: 'item', x: item.x, y: item.y, item });
+  }
+
+  private runOver(car: Car, item: Item): void {
+    const speed = Math.hypot(car.vx, car.vy);
+    let slow = 1;
+    if (item.kind === 'cone') {
+      slow = 0.88;
+      this.damage(car, 2);
+      item.hiddenUntil = this.time + 6;
+    }
+    if (item.kind === 'hole') {
+      slow = 0.62;
+      this.damage(car, 2 + speed * 0.007);
+    }
+    if (item.kind === 'oil') car.slipUntil = this.time + 1;
+    car.vx *= slow;
+    car.vy *= slow;
+    if (car === this.player) this.events.push({ type: 'item', x: item.x, y: item.y, item });
+  }
+
+  private bounce(car: Car, item: Item, circle: { x: number; y: number }): void {
+    const distance = Math.hypot(circle.x - item.x, circle.y - item.y) || 1;
+    const nx = (circle.x - item.x) / distance;
+    const ny = (circle.y - item.y) / distance;
+    const overlap = item.radius + CIRCLE_RADIUS * 0.85 - distance;
+    car.x += nx * overlap;
+    car.y += ny * overlap;
+    const closing = -(car.vx * nx + car.vy * ny);
+    if (closing <= 0) return;
+    const bounciness = item.kind === 'tires' ? 1.7 : 1.35;
+    car.vx += nx * closing * bounciness;
+    car.vy += ny * closing * bounciness;
+    if (closing < 60) return;
+    // Przeszkoda na drodze rozpada się po uderzeniu, żeby nikt na niej nie utknął.
+    if (item.kind !== 'decor') item.hiddenUntil = this.time + 8;
+    this.damage(car, closing * (item.kind === 'tires' ? 0.012 : 0.03));
+    if (car === this.player) this.events.push({ type: 'hit', x: circle.x, y: circle.y, power: closing });
+  }
+
+  private damage(car: Car, amount: number): void {
+    // Rywale odbijają się i zwalniają, ale zawsze dojeżdżają do mety.
+    if (car !== this.player || this.ending !== null) return;
+    car.health = Math.max(0, car.health - (amount * this.level.damage) / car.spec.armor);
+  }
+
+  private checkEnding(): void {
+    const car = this.player;
+    if (car.finishedAt !== null) this.ending = 'finish';
+    else if (car.health <= 0) this.ending = 'crash';
+    else if (car.fuel <= 0 && car.z === 0 && Math.hypot(car.vx, car.vy) < 25) this.ending = 'fuel';
+    if (this.ending) this.events.push({ type: 'end', x: car.x, y: car.y, ending: this.ending });
+  }
+
+  private emit(type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap', car: Car): void {
+    this.events.push({ type, x: car.x, y: car.y });
+  }
+
+  private placeCar(spec: CarSpec, progress: number, offset: number): Car {
+    const spot = this.track.at(progress, offset);
+    return {
+      spec, x: spot.x, y: spot.y, angle: this.track.angleAt(progress), vx: 0, vy: 0, z: 0, vz: 0, steer: 0,
+      fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, finishedAt: null,
+      lane: offset, touching: new Set(),
+    };
+  }
+
+  /** Górki stoją na najprostszych odcinkach, żeby po skoku wylądować na drodze. */
+  private findHills(count: number): number[] {
+    const { length } = this.track;
+    const spots: { distance: number; bend: number }[] = [];
+    for (let d = 900; d < length - 1100; d += 40) {
+      let bend = 0;
+      for (let k = -200; k < 700; k += 100) bend += Math.abs(this.track.bend(d + k, d + k + 100));
+      spots.push({ distance: d, bend });
+    }
+    spots.sort((a, b) => a.bend - b.bend);
+    const hills: number[] = [];
+    for (const spot of spots) {
+      if (hills.length === count) break;
+      if (hills.every((hill) => Math.abs(hill - spot.distance) > length / 6)) hills.push(spot.distance);
+    }
+    return hills.sort((a, b) => a - b);
+  }
+
+  private placeItems(): void {
+    const { length } = this.track;
+    const nearHill = (d: number) => this.hills.some((hill) => d > hill - 260 && d < hill + 700);
+    const lane = () => LANES[Math.floor(this.random() * LANES.length)]!;
+
+    for (const hill of this.hills) {
+      for (const k of [200, 300, 400]) this.addItem('coin', hill + k, 0);
+    }
+    // Kanistry i klucze są rozłożone równo, a na długich torach jest ich więcej, żeby zawsze dało się dojechać.
+    const supplies: [ItemKind, number][] =
+      length > 15000
+        ? [['fuel', 0.2], ['repair', 0.35], ['fuel', 0.5], ['repair', 0.65], ['fuel', 0.8]]
+        : [['fuel', 0.3], ['repair', 0.55], ['fuel', 0.8]];
+    for (const [kind, part] of supplies) {
+      let distance = length * part;
+      while (nearHill(distance)) distance += 60;
+      this.addItem(kind, distance, lane());
+    }
+
+    const obstacles: ItemKind[] = ['cone', 'hole', 'tires', 'oil', 'rock', 'hole', 'cone'];
+    let turn = Math.floor(this.random() * obstacles.length);
+    for (let d = 700; d < length - 500; d += this.level.obstacleGap * (0.8 + this.random() * 0.4)) {
+      if (nearHill(d)) continue;
+      if (this.items.some((item) => Math.abs(item.distance - d) < 130)) continue;
+      const spot = lane();
+      this.addItem(obstacles[turn++ % obstacles.length]!, d, spot);
+      if (this.random() < 0.4) this.addItem('coin', d, spot === 0 ? LANES[this.random() < 0.5 ? 0 : 2]! : -spot);
+    }
+  }
+
+  private addItem(kind: ItemKind, distance: number, offset: number): void {
+    const { x, y } = this.track.at(distance, offset);
+    this.items.push({ kind, x, y, radius: ITEM_RADIUS[kind], distance, offset, hiddenUntil: -Infinity, size: 1 });
+  }
+
+  private placeDecor(): void {
+    const { minX, minY, maxX, maxY } = this.track.bounds;
+    const between = (a: number, b: number) => a + (b - a) * this.random();
+    for (let i = 0; i < 260; i++) {
+      const x = between(minX - 900, maxX + 900);
+      const y = between(minY - 900, maxY + 900);
+      if (this.track.distanceToRoad(x, y) < ROAD_HALF + 130) continue;
+      const size = between(0.8, 1.3);
+      this.items.push({ kind: 'decor', x, y, radius: ITEM_RADIUS.decor * size, distance: 0, offset: 0, hiddenUntil: -Infinity, size });
+    }
+  }
+}
+
+function circles(car: Car): { x: number; y: number }[] {
+  const dx = Math.cos(car.angle) * CIRCLE_OFFSET;
+  const dy = Math.sin(car.angle) * CIRCLE_OFFSET;
+  return [{ x: car.x + dx, y: car.y + dy }, { x: car.x - dx, y: car.y - dy }];
+}
+
+/** Losowość z ziarnem: ten sam tor ma zawsze te same przeszkody, więc można się go nauczyć. */
+export function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

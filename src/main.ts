@@ -1,5 +1,8 @@
 import '@fontsource/baloo-2/700.css';
 import * as Phaser from 'phaser';
+import { GarageScene } from './scenes/GarageScene';
+import { HudScene } from './scenes/HudScene';
+import { RaceScene } from './scenes/RaceScene';
 import { TitleScene } from './scenes/TitleScene';
 import { FONT } from './theme';
 import { watchForUpdates } from './updates';
@@ -11,7 +14,9 @@ function start(): void {
     backgroundColor: '#16213e',
     // Logiczny rozmiar ekranu. EXPAND dodaje miejsce na wyższych i szerszych ekranach zamiast pasów po bokach.
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
-    scene: [TitleScene],
+    // Kierowanie, gaz i hamulec to kilka palców naraz.
+    input: { activePointers: 4 },
+    scene: [TitleScene, GarageScene, RaceScene, HudScene],
   });
   watchForUpdates((update) => game.registry.set('update', update));
 }

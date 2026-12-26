@@ -1,0 +1,373 @@
+import * as Phaser from 'phaser';
+import type { CarSpec } from './cars';
+import { ROAD_HALF, type Track, type TrackSpec } from './track';
+
+/** Cała grafika wyścigów jest rysowana kodem, bez plików z obrazkami. */
+
+type Ctx = CanvasRenderingContext2D;
+
+export const CAR_TEXTURE_LENGTH = 290;
+
+function paint(scene: Phaser.Scene, key: string, width: number, height: number, draw: (ctx: Ctx) => void): string {
+  if (!scene.textures.exists(key)) {
+    const texture = scene.textures.createCanvas(key, width, height)!;
+    draw(texture.getContext());
+    texture.refresh();
+  }
+  return key;
+}
+
+function box(ctx: Ctx, color: string, x: number, y: number, w: number, h: number, radius: number | number[] = 0): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.fill();
+}
+
+function shape(ctx: Ctx, color: string, points: [number, number][]): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  points.forEach(([x, y]) => ctx.lineTo(x, y));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function disc(ctx: Ctx, color: string | CanvasGradient, x: number, y: number, radius: number): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Samochód widziany z góry, przodem do góry obrazka. */
+export function carTexture(scene: Phaser.Scene, spec: CarSpec): string {
+  return paint(scene, `car-${spec.id}`, 220, 320, (ctx) => {
+    ctx.translate(110, 160);
+    if (spec.shape === 'formula') drawFormula(ctx, spec);
+    else drawRoadCar(ctx, spec);
+  });
+}
+
+function drawRoadCar(ctx: Ctx, { id, shape: kind, color, accent }: CarSpec): void {
+  const big = kind === 'monster';
+  const wheel = big ? { w: 46, h: 88, x: 98 } : kind === 'offroad' ? { w: 28, h: 66, x: 80 } : { w: 20, h: 56, x: 74 };
+  for (const side of [-1, 1]) {
+    for (const y of [-82, 84]) {
+      const x = side * wheel.x - (side > 0 ? wheel.w : 0);
+      box(ctx, '#17181c', x, y - wheel.h / 2, wheel.w, wheel.h, 9);
+      if (big || kind === 'offroad') {
+        for (let k = -3; k <= 3; k++) box(ctx, '#3a3d45', x + 3, y + k * (wheel.h / 7.5) - 2, wheel.w - 6, 4, 2);
+      }
+    }
+  }
+
+  const half = big ? 58 : 70;
+  const nose = kind === 'sport' ? [62, 62, 30, 30] : kind === 'sedan' ? [40, 40, 32, 32] : [22, 22, 18, 18];
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 8;
+  box(ctx, color, -half, -145, half * 2, 290, nose);
+  ctx.restore();
+
+  // Światłocień: jaśniej z lewej, ciemniej z prawej.
+  const light = ctx.createLinearGradient(-half, 0, half, 0);
+  light.addColorStop(0, 'rgba(255,255,255,0.35)');
+  light.addColorStop(0.3, 'rgba(255,255,255,0)');
+  light.addColorStop(0.75, 'rgba(0,0,0,0)');
+  light.addColorStop(1, 'rgba(0,0,0,0.3)');
+  ctx.fillStyle = light;
+  ctx.beginPath();
+  ctx.roundRect(-half, -145, half * 2, 290, nose);
+  ctx.fill();
+
+  if (kind === 'sport') {
+    box(ctx, accent, -20, -143, 14, 286);
+    box(ctx, accent, 6, -143, 14, 286);
+    box(ctx, '#22242b', -72, 122, 144, 18, 6);
+  }
+  if (id === 'policja') {
+    box(ctx, accent, -half, -60, 16, 150);
+    box(ctx, accent, half - 16, -60, 16, 150);
+    box(ctx, accent, -half + 14, -128, half * 2 - 28, 46, [26, 26, 6, 6]);
+  }
+  if (big) {
+    // Płomienie na masce.
+    shape(ctx, accent, [[-50, -60], [-50, -135], [-30, -100], [-16, -138], [0, -98], [16, -138], [30, -100], [50, -135], [50, -60]]);
+  }
+
+  // Szyby i dach.
+  const glass = '#243447';
+  const w = half - 12;
+  shape(ctx, glass, [[-w, -58], [w, -58], [w - 14, -18], [-w + 14, -18]]);
+  shape(ctx, glass, [[-w + 14, 62], [w - 14, 62], [w - 2, 94], [-w + 2, 94]]);
+  shape(ctx, 'rgba(255,255,255,0.3)', [[-w + 12, -54], [-w + 34, -54], [-w + 26, -22], [-w + 18, -22]]);
+  box(ctx, glass, -half + 4, -14, 9, 74, 4);
+  box(ctx, glass, half - 13, -14, 9, 74, 4);
+  box(ctx, 'rgba(255,255,255,0.14)', -w + 12, -14, w * 2 - 24, 72, 12);
+
+  if (id === 'taxi') {
+    for (let k = 0; k < 8; k++) {
+      box(ctx, k % 2 ? '#ffffff' : accent, -half, -14 + k * 11, 10, 11);
+      box(ctx, k % 2 ? accent : '#ffffff', half - 10, -14 + k * 11, 10, 11);
+    }
+    box(ctx, accent, -34, 6, 68, 30, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px "Baloo 2", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAXI', 0, 30);
+  }
+  if (id === 'policja') {
+    box(ctx, '#22242b', -42, 6, 84, 24, 8);
+    box(ctx, '#ff3b3b', -39, 9, 34, 18, 6);
+    box(ctx, '#2f7bff', 5, 9, 34, 18, 6);
+  }
+  if (kind === 'offroad') {
+    // Bagażnik dachowy i koło zapasowe.
+    for (const y of [0, 18, 36, 52]) box(ctx, accent, -42, y, 84, 6, 3);
+    disc(ctx, '#17181c', 0, 122, 27);
+    disc(ctx, accent, 0, 122, 11);
+  }
+
+  for (const side of [-1, 1]) {
+    box(ctx, '#fff6c9', side * (half - 24) - 13, -140, 26, 14, 7);
+    box(ctx, '#ff4242', side * (half - 22) - 13, 132, 26, 10, 4);
+  }
+}
+
+function drawFormula(ctx: Ctx, { color, accent }: CarSpec): void {
+  for (const side of [-1, 1]) {
+    for (const [y, w, h] of [[-88, 34, 62], [92, 42, 72]] as const) {
+      box(ctx, '#17181c', side * 78 - w / 2, y - h / 2, w, h, 9);
+      box(ctx, accent, side * 78 - w / 2 + 6, y - 3, w - 12, 6, 3);
+      box(ctx, '#3a3d45', Math.min(0, side * 60), y - 4, 60, 8);
+    }
+  }
+  box(ctx, accent, -78, -146, 156, 24, 8);
+  box(ctx, accent, -74, 122, 148, 24, 8);
+  shape(ctx, color, [[-13, -140], [13, -140], [27, -40], [56, -10], [56, 60], [30, 128], [-30, 128], [-56, 60], [-56, -10], [-27, -40]]);
+  shape(ctx, 'rgba(255,255,255,0.3)', [[-10, -132], [-2, -132], [-8, -40], [-20, -40]]);
+  box(ctx, accent, -4, 40, 8, 84);
+  ctx.fillStyle = '#17181c';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 24, 36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  disc(ctx, '#ffffff', 0, 6, 17);
+  box(ctx, '#e63946', -14, -6, 28, 8, 4);
+}
+
+export function itemTextures(scene: Phaser.Scene): void {
+  paint(scene, 'item-cone', 80, 80, (ctx) => {
+    box(ctx, '#c8501a', 6, 60, 68, 14, 6);
+    shape(ctx, '#ff7a29', [[34, 6], [46, 6], [62, 64], [18, 64]]);
+    shape(ctx, '#ffffff', [[30, 22], [50, 22], [54, 38], [26, 38]]);
+  });
+  paint(scene, 'item-tires', 110, 110, (ctx) => {
+    for (const [x, y] of [[36, 36], [74, 36], [55, 70]] as const) {
+      disc(ctx, '#17181c', x, y, 31);
+      disc(ctx, '#e63946', x, y, 23);
+      disc(ctx, '#17181c', x, y, 19);
+      disc(ctx, '#4a4d57', x, y, 10);
+    }
+  });
+  paint(scene, 'item-rock', 110, 100, (ctx) => {
+    shape(ctx, '#6d6a72', [[14, 62], [24, 24], [54, 8], [88, 20], [102, 58], [84, 90], [32, 92]]);
+    shape(ctx, '#9b98a3', [[22, 56], [30, 28], [55, 14], [78, 24], [66, 48], [38, 60]]);
+    shape(ctx, '#c3c0ca', [[34, 34], [54, 19], [66, 26], [50, 40]]);
+  });
+  paint(scene, 'item-hole', 130, 120, (ctx) => {
+    const blob: [number, number][] = [[12, 60], [26, 26], [62, 12], [100, 22], [120, 58], [104, 96], [64, 110], [28, 98]];
+    shape(ctx, '#2b2622', blob);
+    ctx.translate(65, 64);
+    ctx.scale(0.76, 0.74);
+    ctx.translate(-65, -58);
+    shape(ctx, '#120f0d', blob);
+  });
+  paint(scene, 'item-oil', 150, 140, (ctx) => {
+    for (const [x, y, r] of [[70, 72, 50], [105, 60, 32], [42, 50, 30], [96, 100, 28], [40, 96, 20]] as const) disc(ctx, '#14121c', x, y, r);
+    ctx.lineWidth = 7;
+    for (const [color, r] of [['#7b5cff', 34], ['#2fc4d6', 25], ['#e85fb0', 16]] as const) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      ctx.arc(72, 72, r, 3.4, 5.4);
+      ctx.stroke();
+    }
+  });
+  paint(scene, 'item-fuel', 110, 120, (ctx) => {
+    disc(ctx, 'rgba(255,255,255,0.35)', 55, 60, 54);
+    box(ctx, '#2b2b2b', 58, 12, 28, 18, 5);
+    box(ctx, '#d62839', 24, 26, 62, 76, 12);
+    box(ctx, '#ff5a67', 30, 32, 14, 64, 6);
+    // Kropla paliwa.
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(60, 42);
+    ctx.quadraticCurveTo(82, 72, 60, 84);
+    ctx.quadraticCurveTo(38, 72, 60, 42);
+    ctx.fill();
+  });
+  paint(scene, 'item-repair', 110, 120, (ctx) => {
+    disc(ctx, 'rgba(255,255,255,0.35)', 55, 60, 54);
+    disc(ctx, '#2a9d5c', 55, 60, 42);
+    ctx.translate(55, 60);
+    ctx.rotate(Math.PI / 4);
+    box(ctx, '#ffffff', -7, -20, 14, 50, 6);
+    disc(ctx, '#ffffff', 0, -20, 17);
+    box(ctx, '#2a9d5c', -6, -42, 12, 24);
+  });
+  paint(scene, 'item-coin', 90, 90, (ctx) => {
+    disc(ctx, '#c98a00', 45, 45, 38);
+    disc(ctx, '#ffc933', 45, 43, 36);
+    disc(ctx, '#e8a90c', 45, 43, 27);
+    disc(ctx, '#ffd95e', 45, 43, 24);
+    star(ctx, '#fff6cf', 45, 44, 17, 7.5, 5);
+  });
+  paint(scene, 'item-tree', 180, 180, (ctx) => {
+    for (const [color, r, d] of [['#2f7d32', 40, 46], ['#3f9a3f', 36, 36], ['#5cb850', 26, 24]] as const) {
+      for (let k = 0; k < 7; k++) disc(ctx, color, 90 + Math.cos(k * 0.9) * d - (46 - d) / 3, 90 + Math.sin(k * 0.9) * d - (46 - d) / 3, r);
+    }
+    for (const [x, y] of [[62, 70], [104, 58], [96, 104], [58, 112]] as const) disc(ctx, '#e63946', x, y, 7);
+  });
+  paint(scene, 'item-pine', 180, 180, (ctx) => {
+    for (const [color, r] of [['#1d5b4a', 84], ['#2a7a62', 64], ['#cfe6f2', 48], ['#ffffff', 24]] as const) star(ctx, color, 90, 90, r, r * 0.68, 11);
+  });
+  paint(scene, 'item-cactus', 160, 180, (ctx) => {
+    ctx.strokeStyle = '#2f8f4e';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const line = (color: string, width: number, points: [number, number][]) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      points.forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.stroke();
+    };
+    disc(ctx, 'rgba(0,0,0,0.15)', 84, 158, 20);
+    line('#2f8f4e', 26, [[80, 96], [36, 96], [36, 62]]);
+    line('#2f8f4e', 26, [[80, 116], [124, 116], [124, 76]]);
+    line('#38a65b', 40, [[80, 36], [80, 156]]);
+    line('#7fd694', 5, [[72, 40], [72, 150]]);
+    disc(ctx, '#ff6fb5', 80, 18, 11);
+  });
+  paint(scene, 'puff', 64, 64, (ctx) => {
+    const soft = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);
+    soft.addColorStop(0, 'rgba(255,255,255,0.9)');
+    soft.addColorStop(1, 'rgba(255,255,255,0)');
+    disc(ctx, soft, 32, 32, 32);
+  });
+}
+
+function star(ctx: Ctx, color: string, x: number, y: number, outer: number, inner: number, spikes: number): void {
+  const points: [number, number][] = [];
+  for (let k = 0; k < spikes * 2; k++) {
+    const angle = (k / spikes) * Math.PI - Math.PI / 2;
+    const r = k % 2 ? inner : outer;
+    points.push([x + Math.cos(angle) * r, y + Math.sin(angle) * r]);
+  }
+  shape(ctx, color, points);
+}
+
+export function groundTexture(scene: Phaser.Scene, spec: TrackSpec): string {
+  return paint(scene, `ground-${spec.id}`, 256, 256, (ctx) => {
+    ctx.fillStyle = spec.ground;
+    ctx.fillRect(0, 0, 256, 256);
+    for (const [x, y, r] of [[60, 60, 26], [180, 50, 14], [130, 150, 34], [50, 200, 18], [210, 190, 22]] as const) {
+      disc(ctx, spec.groundSpot, x, y, r);
+    }
+  });
+}
+
+const CHUNK = 1024;
+const OVERLAP = 8;
+const RESOLUTION = 0.75;
+
+/** Rysuje drogę na kwadratowych kafelkach. Jeden obraz całego toru byłby za duży dla telefonu. */
+export function addRoad(scene: Phaser.Scene, track: Track, hills: readonly number[]): Phaser.GameObjects.Image[] {
+  const prefix = `road-${track.spec.id}-`;
+  for (const key of scene.textures.getTextureKeys()) {
+    if (key.startsWith('road-') && !key.startsWith(prefix)) scene.textures.remove(key);
+  }
+
+  const path = new Path2D();
+  for (const p of track.points) path.lineTo(p.x, p.y);
+  path.closePath();
+
+  const { minX, minY, maxX, maxY } = track.bounds;
+  const margin = ROAD_HALF + 60;
+  const images: Phaser.GameObjects.Image[] = [];
+  for (let x = minX - margin; x < maxX + margin; x += CHUNK) {
+    for (let y = minY - margin; y < maxY + margin; y += CHUNK) {
+      const hasRoad = track.points.some(
+        (p) => p.x > x - margin && p.x < x + CHUNK + margin && p.y > y - margin && p.y < y + CHUNK + margin,
+      );
+      if (!hasRoad) continue;
+      const size = Math.ceil((CHUNK + OVERLAP) * RESOLUTION);
+      const key = paint(scene, `${prefix}${Math.round(x)}-${Math.round(y)}`, size, size, (ctx) => {
+        ctx.scale(RESOLUTION, RESOLUTION);
+        ctx.translate(-x, -y);
+        drawRoad(ctx, track, path, hills);
+      });
+      images.push(scene.add.image(x, y, key).setOrigin(0).setScale(1 / RESOLUTION));
+    }
+  }
+  return images;
+}
+
+function drawRoad(ctx: Ctx, track: Track, path: Path2D, hills: readonly number[]): void {
+  const { spec } = track;
+  const stroke = (color: string, width: number, dash: number[] = []) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.stroke(path);
+  };
+  ctx.lineJoin = 'round';
+  stroke(spec.groundSpot, ROAD_HALF * 2 + 76);
+  stroke('#ffffff', ROAD_HALF * 2 + 36);
+  stroke('#e63946', ROAD_HALF * 2 + 36, [60, 60]);
+  stroke(spec.road, ROAD_HALF * 2);
+  stroke('rgba(255,255,255,0.05)', ROAD_HALF);
+  stroke(spec.line, 10, [70, 60]);
+  ctx.setLineDash([]);
+
+  // Linia startu i mety w szachownicę.
+  onTrack(ctx, track, 0, () => {
+    const cell = (ROAD_HALF * 2) / 10;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 10; col++) {
+        ctx.fillStyle = (row + col) % 2 ? '#ffffff' : '#17181c';
+        ctx.fillRect((row - 1.5) * cell, -ROAD_HALF + col * cell, cell, cell);
+      }
+    }
+  });
+
+  for (const hill of hills) {
+    onTrack(ctx, track, hill, () => {
+      const ramp = ctx.createLinearGradient(-190, 0, 0, 0);
+      ramp.addColorStop(0, 'rgba(255,190,90,0)');
+      ramp.addColorStop(1, 'rgba(255,214,140,0.95)');
+      ctx.fillStyle = ramp;
+      ctx.fillRect(-190, -ROAD_HALF, 190, ROAD_HALF * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, -ROAD_HALF, 26, ROAD_HALF * 2);
+      ctx.strokeStyle = '#e8590c';
+      ctx.lineWidth = 16;
+      for (const y of [-110, 0, 110]) {
+        ctx.beginPath();
+        ctx.moveTo(-90, y - 34);
+        ctx.lineTo(-50, y);
+        ctx.lineTo(-90, y + 34);
+        ctx.stroke();
+      }
+    });
+  }
+}
+
+function onTrack(ctx: Ctx, track: Track, distance: number, draw: () => void): void {
+  const { x, y } = track.at(distance);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(track.angleAt(distance));
+  draw();
+  ctx.restore();
+}

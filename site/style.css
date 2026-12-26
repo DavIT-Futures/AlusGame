@@ -63,6 +63,7 @@ h2 { margin: 0 0 0.75rem; font-size: 2rem; color: #ffd166; }
 h3 { margin: 0 0 0.5rem; font-size: 1.4rem; }
 main p { margin: 0; }
 main .note { margin-top: 1rem; }
+.shot { display: block; width: 100%; height: auto; margin: 1.25rem 0; border-radius: 1.1rem; }
 ul + h3 { margin-top: 1.5rem; }
 ol, ul { margin: 0; padding-left: 1.4rem; }
 li + li { margin-top: 0.4rem; }

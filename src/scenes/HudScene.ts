@@ -1,0 +1,228 @@
+import * as Phaser from 'phaser';
+import { sound } from '../racing/sound';
+import { progress } from '../racing/progress';
+import { LAPS } from '../racing/world';
+import { COLORS } from '../theme';
+import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
+import type { RaceResult, RaceScene } from './RaceScene';
+
+type Pedal = 'left' | 'right' | 'gas' | 'brake';
+
+/** Liczniki, przyciski do jazdy, pauza i wynik wyścigu. */
+export class HudScene extends Phaser.Scene {
+  private race!: RaceScene;
+  private pedals: { pedal: Pedal; area: Phaser.Geom.Rectangle; image: Phaser.GameObjects.Container }[] = [];
+  private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
+  private place!: Phaser.GameObjects.Text;
+  private lap!: Phaser.GameObjects.Text;
+  private coins!: Phaser.GameObjects.Text;
+  private message!: Phaser.GameObjects.Text;
+  private bars!: Phaser.GameObjects.Graphics;
+  private map!: Phaser.GameObjects.Graphics;
+  private mapSpot = { x: 0, y: 0, scale: 1 };
+  private top = 0;
+  private goUntil = 0;
+
+  constructor() {
+    super('hud');
+  }
+
+  create(): void {
+    this.race = this.scene.get('race') as RaceScene;
+    this.pedals = [];
+    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S') ?? {}) as typeof this.keys;
+    const area = safeArea(this);
+    this.top = area.top + 24;
+
+    this.addGauges();
+    restartOnResize(this);
+    if (this.race.result) {
+      this.addResult(this.race.result);
+      return;
+    }
+    this.addPedals(area.bottom);
+    if (this.scene.isPaused('race')) this.addPauseMenu();
+    else addButton(this, this.scale.width - 100, this.top + 345, 150, 'II', () => this.pause(), { height: 110, fontSize: 60 });
+
+    // Po wyjściu z gry wyścig czeka na gracza.
+    const hidden = () => this.pause();
+    this.game.events.on(Phaser.Core.Events.HIDDEN, hidden);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off(Phaser.Core.Events.HIDDEN, hidden));
+  }
+
+  override update(): void {
+    const { world } = this.race;
+    this.readControls();
+
+    this.place.setText(`${world.place}. miejsce`);
+    this.lap.setText(`Okrążenie ${world.lap}/${LAPS}`);
+    this.coins.setText(String(world.coins));
+    this.drawBars();
+    this.drawMap();
+    if (!this.race.result) this.showMessage();
+  }
+
+  private addGauges(): void {
+    const { width } = this.scale;
+    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top, 600, 262, 36);
+    this.place = addText(this, 50, this.top + 46, '', 60, { color: COLORS.title }).setOrigin(0, 0.5);
+    this.lap = addText(this, 595, this.top + 48, '', 44).setOrigin(1, 0.5);
+    this.add.image(68, this.top + 124, 'item-fuel').setScale(0.58);
+    this.add.image(68, this.top + 204, 'item-repair').setScale(0.58);
+    this.bars = this.add.graphics();
+
+    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top + 280, 190, 84, 30);
+    this.add.image(66, this.top + 322, 'item-coin').setScale(0.62);
+    this.coins = addText(this, 108, this.top + 325, '0', 52, { color: COLORS.title }).setOrigin(0, 0.5);
+
+    const { bounds } = this.race.world.track;
+    const w = bounds.maxX - bounds.minX;
+    const h = bounds.maxY - bounds.minY;
+    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(width - 340, this.top, 320, 262, 36);
+    const scale = Math.min(260 / w, 205 / h);
+    this.mapSpot = { x: width - 180 - ((bounds.minX + bounds.maxX) / 2) * scale, y: this.top + 131 - ((bounds.minY + bounds.maxY) / 2) * scale, scale };
+    this.map = this.add.graphics();
+
+    this.message = addText(this, width / 2, this.scale.height * 0.33, '', 150, { color: COLORS.title, stroke: COLORS.titleOutline, strokeThickness: 26 });
+  }
+
+  private drawBars(): void {
+    const { fuel, health } = this.race.world.player;
+    this.bars.clear();
+    [fuel, health].forEach((value, i) => {
+      const y = this.top + 108 + i * 80;
+      const low = value < 25;
+      // Pasek miga, gdy zostało mało.
+      const blink = low && Math.floor(this.time.now / 250) % 2 === 0;
+      this.bars.fillStyle(0x000000, 0.5).fillRoundedRect(115, y, 480, 36, 18);
+      const color = blink ? 0xffffff : low ? 0xff5a5a : value < 50 ? 0xffb347 : 0x5fd068;
+      if (value > 0) this.bars.fillStyle(color).fillRoundedRect(115, y, Math.max(36, 4.8 * value), 36, 18);
+    });
+  }
+
+  private drawMap(): void {
+    const { track, player, rivals } = this.race.world;
+    const { x, y, scale } = this.mapSpot;
+    const spot = (p: { x: number; y: number }) => new Phaser.Math.Vector2(x + p.x * scale, y + p.y * scale);
+    this.map.clear().lineStyle(12, 0xffffff, 0.55).strokePoints(track.points.filter((_, i) => i % 6 === 0).map(spot), true, true);
+    for (const car of [...rivals, player]) {
+      const { x: cx, y: cy } = spot(car);
+      const mine = car === player;
+      if (mine) this.map.fillStyle(0xffffff).fillCircle(cx, cy, 17);
+      this.map.fillStyle(Phaser.Display.Color.HexStringToColor(mine ? '#e63946' : car.spec.color).color).fillCircle(cx, cy, mine ? 12 : 9);
+    }
+  }
+
+  private showMessage(): void {
+    const { world } = this.race;
+    const { time, ending, player, wrongWay } = world;
+    if (time < 0) this.goUntil = 0.9;
+    let text = '';
+    if (time < 0) text = String(Math.ceil(-time));
+    else if (ending === 'finish') text = 'Meta!';
+    else if (ending === 'fuel') text = 'Brak paliwa!';
+    else if (ending === 'crash') text = 'Auto zepsute!';
+    else if (time < this.goUntil) text = 'START!';
+    else if (wrongWay) text = 'Zawróć!';
+    else if (player.fuel <= 0) text = 'Brak paliwa!';
+    else if (player.lostSince !== null) text = 'Wróć na drogę!';
+    this.message.setText(text);
+    this.message.setFontSize(text.length > 10 ? 110 : text.length === 1 ? 300 : 150);
+  }
+
+  private addPedals(bottom: number): void {
+    const { width, height } = this.scale;
+    const y = height - bottom - 330;
+    const add = (pedal: Pedal, x: number, w: number, color: number) => {
+      const back = this.add
+        .graphics()
+        .fillStyle(color, 0.8)
+        .fillRoundedRect(-w / 2, -140, w, 280, 44)
+        .lineStyle(6, 0xffffff, 0.8)
+        .strokeRoundedRect(-w / 2, -140, w, 280, 44);
+      const side = pedal === 'left' ? -1 : 1;
+      const label =
+        pedal === 'gas' || pedal === 'brake'
+          ? addText(this, 0, 4, pedal === 'gas' ? 'GAZ' : 'STOP', pedal === 'gas' ? 84 : 66)
+          : this.add.triangle(0, 0, side * 58, 0, side * -42, -68, side * -42, 68, 0xffffff).setOrigin(0);
+      const image = this.add.container(x + w / 2, y + 140, [back, label]);
+      // Pole dotyku jest większe niż przycisk, żeby łatwo było trafić kciukiem.
+      this.pedals.push({ pedal, image, area: new Phaser.Geom.Rectangle(x - 8, y - 60, w + 16, height - y + 60) });
+    };
+    add('left', 28, 218, COLORS.button);
+    add('right', 262, 218, COLORS.button);
+    add('brake', width - 514, 212, 0xc0392b);
+    add('gas', width - 286, 258, 0x2a9d5c);
+  }
+
+  private readControls(): void {
+    const { controls } = this.race;
+    // Kilka palców naraz; palec można też przesunąć z jednej strzałki na drugą.
+    const fingers = this.input.manager.pointers.filter((pointer) => pointer.isDown);
+    const pressed = new Set<Pedal>();
+    for (const { pedal, area, image } of this.pedals) {
+      const down = fingers.some((finger) => area.contains(finger.x, finger.y));
+      if (down) pressed.add(pedal);
+      image.setScale(down ? 0.93 : 1).setAlpha(down ? 1 : 0.8);
+    }
+    const key = (...names: string[]) => names.some((name) => this.keys[name]?.isDown);
+    const left = pressed.has('left') || key('LEFT', 'A');
+    const right = pressed.has('right') || key('RIGHT', 'D');
+    controls.steer = Number(right) - Number(left);
+    controls.gas = pressed.has('gas') || key('UP', 'W');
+    controls.brake = pressed.has('brake') || key('DOWN', 'S');
+  }
+
+  private pause(): void {
+    if (this.race.result || this.race.world.ending || this.scene.isPaused('race')) return;
+    this.scene.pause('race');
+    sound.stopEngine();
+    this.scene.restart();
+  }
+
+  private addPanel(title: string, panelHeight: number): { x: number; top: number } {
+    const { width, height } = this.scale;
+    const x = width / 2;
+    const top = (height - panelHeight) / 2;
+    // Przyciemnienie zasłania też przyciski do jazdy.
+    this.add.rectangle(0, 0, width, height, 0x000000, 0.45).setOrigin(0).setInteractive();
+    this.pedals = [];
+    this.add
+      .graphics()
+      .fillStyle(COLORS.skyTop, 0.96)
+      .fillRoundedRect(x - 470, top, 940, panelHeight, 60)
+      .lineStyle(8, COLORS.buttonBorder)
+      .strokeRoundedRect(x - 470, top, 940, panelHeight, 60);
+    addText(this, x, top + 120, title, 110, { color: COLORS.title });
+    return { x, top };
+  }
+
+  private addPauseMenu(): void {
+    const { x, top } = this.addPanel('Pauza', 880);
+    const resume = () => {
+      this.scene.resume('race');
+      this.scene.restart();
+    };
+    const toggleSound = () => {
+      sound.toggle();
+      this.scene.restart();
+    };
+    addButton(this, x, top + 300, 760, 'Jedź dalej', resume, { height: 160, fontSize: 76, primary: true });
+    addButton(this, x, top + 480, 760, progress.muted ? 'Włącz dźwięk' : 'Wycisz dźwięk', toggleSound);
+    addButton(this, x, top + 630, 760, 'Od nowa', () => this.race.scene.restart());
+    addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
+  }
+
+  private addResult({ ending, place, time, coins, record }: RaceResult): void {
+    const finished = ending === 'finish';
+    const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : `${place}. miejsce!`;
+    const { x, top } = this.addPanel(title, 920);
+    const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry\ni puszczaj gaz w zakrętach.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
+    const details = finished ? `Czas: ${formatTime(time)}${record ? '\nNowy rekord!' : ''}` : hint;
+    addText(this, x, top + 275, details, 56);
+    this.add.image(x - 60, top + 430, 'item-coin');
+    addText(this, x + 5, top + 433, `+${coins}`, 76, { color: COLORS.title }).setOrigin(0, 0.5);
+    addButton(this, x, top + 600, 760, 'Jeszcze raz', () => this.race.scene.restart(), { height: 160, fontSize: 76, primary: true });
+    addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
+  }
+}
