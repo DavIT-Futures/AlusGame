@@ -159,9 +159,9 @@ export class DuelHudScene extends HudScene {
     const { width, height } = this.scale;
     const { world } = this.race;
     const [first, second] = world.humans as [Car, Car];
-    // Kto nie dojechał, przegrywa z tym, kto dojechał. Gdy nikt nie dojechał, jest remis.
-    const isDraw = first.ending !== 'finish' && second.ending !== 'finish';
-    const winner = isDraw ? -1 : world.place(first) < world.place(second) ? 0 : 1;
+    const best = world.winner(first, second);
+    const isDraw = best === null;
+    const winner = best ? world.humans.indexOf(best) : -1;
     if (this.counted !== result) {
       this.counted = result;
       if (winner >= 0) wins[winner]!++;

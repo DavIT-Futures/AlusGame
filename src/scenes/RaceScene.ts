@@ -1,18 +1,25 @@
 import * as Phaser from 'phaser';
-import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, tempo } from '../racing/progress';
+import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, TEMPO, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { buzz, sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
 import { CARS } from '../racing/cars';
 import { ghostAt, loadGhost, saveGhost, type Ghost, type GhostPlace } from '../racing/ghost';
+import { room, type RaceMessage } from '../online/room';
+import { LEVELS } from '../racing/levels';
 import { heightAt } from '../racing/features';
 import { project, TILT } from '../racing/iso';
 import { addRoad } from '../racing/road';
 import { groundTexture, itemTextures, moundTexture } from '../racing/textures';
-import { Track, type Point } from '../racing/track';
-import { World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
+import { Track, TRACKS, type Point } from '../racing/track';
+import { COUNTDOWN, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
 import type { HudScene } from './HudScene';
+
+/** Co ile sekund telefony mówią sobie, gdzie są auta. */
+const SEND_EVERY = 1 / 15;
+/** Chwila na wczytanie trasy, zanim zacznie się odliczanie na obu telefonach. */
+const ONLINE_LOADING = 0.8;
 
 const ZOOM = 0.92;
 const DUEL_ZOOM = 0.78;
@@ -42,6 +49,8 @@ export interface RaceResult {
   best: number | undefined;
   /** Pierwszy zapisany przejazd na tej trasie. */
   firstGhost: boolean;
+  /** Jak skończył się wyścig przez internet: left to wyjście drugiego gracza, a broken to zerwane połączenie. */
+  online?: 'won' | 'lost' | 'draw' | 'left' | 'broken';
 }
 
 interface CarImage {
@@ -101,10 +110,22 @@ export class RaceScene extends Phaser.Scene {
   /** Gdzie ostatnio były tylne koła ślizgającego się auta. */
   private skidding = new Map<Car, Point[]>();
   private nextPuff = 0;
+  /** Ile razy szybciej niż w rzeczywistości toczy się ten wyścig. */
+  private pace = 1;
+  private nextSend = 0;
+  /** Wyścig przez internet ma już wynik. */
+  private isOver = false;
+  /** Napis nad autem drugiego gracza. */
+  private friendLabel: Phaser.GameObjects.Text | null = null;
 
   /** Dwóch graczy na podzielonym ekranie. */
   get duel(): boolean {
     return this.world.humans.length > 1;
+  }
+
+  /** Klucz ekranu z licznikami, który pasuje do tego wyścigu. */
+  get hudKey(): string {
+    return this.world.online ? 'onlinehud' : this.duel ? 'duelhud' : 'hud';
   }
 
   constructor() {
@@ -112,8 +133,19 @@ export class RaceScene extends Phaser.Scene {
   }
 
   create(): void {
-    const track = new Track(chosenTrack());
-    this.world = new World(track, chosenLevel(), chosenCar(), seededRandom(track.spec.seed), progress.mode === 'duel' ? secondCar() : null);
+    const online = progress.mode === 'online' && room.friend ? { friend: room.friend, isHost: room.isHost } : null;
+    const { setup } = room;
+    const track = new Track(online ? TRACKS.find(({ id }) => id === setup.track)! : chosenTrack());
+    const level = online ? LEVELS.find(({ id }) => id === setup.level)! : chosenLevel();
+    this.world = new World(track, level, chosenCar(), seededRandom(track.spec.seed), progress.mode === 'duel' ? secondCar() : null, online);
+    this.pace = online ? TEMPO[setup.tempo] : tempo();
+    this.nextSend = 0;
+    this.isOver = false;
+    this.friendLabel = online ? addText(this, 0, 0, 'Drugi gracz', 40, { color: '#ffd166', stroke: '#10183a', strokeThickness: 10 }).setDepth(DEPTH.text) : null;
+    if (online) {
+      room.on(this, 'message', (message) => this.hear(message));
+      room.on(this, 'change', () => room.status !== 'ready' && this.finishOnline('broken'));
+    }
     this.controls = { steer: 0, gas: true, brake: false };
     this.controls2 = { ...this.controls };
     this.result = null;
@@ -134,7 +166,7 @@ export class RaceScene extends Phaser.Scene {
     for (const car of this.world.cars) {
       this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0, z: 0, jolt: 0 });
     }
-    this.ghost = this.duel ? null : loadGhost(recordKey());
+    this.ghost = this.duel || online ? null : loadGhost(recordKey());
     this.ghostPlace = null;
     const ghostSpec = CARS.find((car) => car.id === this.ghost?.car);
     this.ghostCar = this.ghost && ghostSpec && progress.ghost
@@ -148,7 +180,7 @@ export class RaceScene extends Phaser.Scene {
       .setDepth(DEPTH.effects);
 
     this.show(0);
-    const hud = this.duel ? 'duelhud' : 'hud';
+    const hud = this.hudKey;
     this.scene.launch(hud);
     const letScreenSleep = keepScreenOn();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -159,12 +191,40 @@ export class RaceScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    const events = this.world.update((delta / 1000) * tempo(), this.controls, this.controls2);
+    const isEarly = this.world.online !== null && this.talk();
+    const events = this.world.update(isEarly ? 0 : (delta / 1000) * this.pace, this.controls, this.controls2);
     for (const event of events) this.react(event);
     if (this.world.racing) sound.engine(Math.max(...this.world.humans.map((car) => Math.hypot(car.vx, car.vy))));
     this.addSmoke();
     for (const car of this.world.cars) this.addSkids(car);
     this.show(delta / 1000);
+  }
+
+  /** Wysyła drugiemu telefonowi, gdzie są auta. Zwraca true, gdy mój wyścig wyprzedza wspólny zegar i musi poczekać. */
+  private talk(): boolean {
+    const { world } = this;
+    const real = (performance.now() - room.startedAt) / 1000 - ONLINE_LOADING;
+    const target = real * this.pace - COUNTDOWN;
+    world.catchUp(target);
+    if (world.time >= 0 && real >= this.nextSend) {
+      this.nextSend = real + SEND_EVERY;
+      room.send({ kind: 'cars', time: world.time, cars: world.packCars() });
+    }
+    return world.time > target + 0.05;
+  }
+
+  private hear(message: RaceMessage): void {
+    const { world } = this;
+    const { friend } = world;
+    if (!friend) return;
+    if (message.kind === 'cars') world.unpackCars(message.time, message.cars);
+    else if (message.kind === 'quit') this.finishOnline('left');
+    else {
+      friend.ending = message.ending;
+      if (message.ending === 'finish') friend.finishedAt = message.time;
+      if (message.ending === 'crash') this.explode(friend);
+      if (world.over) this.finishOnline();
+    }
   }
 
   private drawTrack(track: Track): void {
@@ -218,6 +278,12 @@ export class RaceScene extends Phaser.Scene {
 
     for (const [car, image] of this.carImages) this.showCar(car, image, seconds);
     this.showGhost(this.world.seen(player));
+    const { friend } = this.world;
+    if (friend) {
+      const seen = this.world.seen(friend);
+      const spot = project(seen.x, seen.y, seen.z);
+      this.friendLabel?.setPosition(spot.x, spot.y - 105);
+    }
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
       if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
@@ -281,7 +347,7 @@ export class RaceScene extends Phaser.Scene {
 
     const seen = world.seen(car);
     const climb = seen.z - image.z;
-    const usual = speed * tempo() * seconds * 0.8 + 3;
+    const usual = speed * this.pace * seconds * 0.8 + 3;
     if (!car.flying && Math.abs(climb) > usual) image.jolt -= climb - Math.sign(climb) * usual;
     image.jolt *= Math.exp(-seconds * 16);
     image.z = seen.z;
@@ -402,6 +468,7 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'end':
         if (this.duel) this.finishDuel(event.car, event.ending);
+        else if (this.world.online) this.endOnline(event.ending);
         else this.finish(event.ending);
         break;
     }
@@ -455,6 +522,38 @@ export class RaceScene extends Phaser.Scene {
     this.time.delayedCall(1300, () => {
       this.result = { ending, place: this.world.place(car), time, coins, record: false, best: undefined, firstGhost: false };
       this.scene.get('duelhud').scene.restart();
+    });
+  }
+
+  /** Moja jazda się skończyła. Wynik jest dopiero wtedy, gdy skończy też drugi gracz. */
+  private endOnline(ending: RaceResult['ending']): void {
+    const { player } = this.world;
+    room.send({ kind: 'end', ending, time: player.finishedAt ?? this.world.time });
+    if (ending === 'finish') sound.win();
+    else sound.lose();
+    if (ending === 'crash') this.explode(player);
+    if (this.world.over) this.finishOnline();
+  }
+
+  private finishOnline(reason?: 'left' | 'broken'): void {
+    // Ten sam wyścig kończy się tylko raz, nawet gdy zaraz potem urwie się połączenie.
+    if (this.isOver) return;
+    this.isOver = true;
+    sound.stopEngine();
+    const { world } = this;
+    const { player, friend, time } = world;
+    const best = world.winner(player, friend!);
+    const online = reason ?? (best === null ? 'draw' : best === player ? 'won' : 'lost');
+    if (online === 'won' || online === 'left') room.wins[0]++;
+    if (online === 'lost') room.wins[1]++;
+    const place = world.place(player);
+    const coins = player.coins + this.prize(player);
+    progress.coins += coins;
+    save();
+    const ending = player.ending ?? 'finish';
+    this.time.delayedCall(reason ? 300 : 1300, () => {
+      this.result = { ending, place, time: player.finishedAt ?? time, coins, record: false, best: undefined, firstGhost: false, online };
+      this.scene.get('onlinehud').scene.restart();
     });
   }
 

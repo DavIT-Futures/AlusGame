@@ -213,7 +213,12 @@ export class HudScene extends Phaser.Scene {
       const { x: gx, y: gy } = spot(ghostPlace);
       this.map.lineStyle(5, 0xffffff, 0.9).strokeCircle(gx, gy, 11);
     }
-    for (const car of [...rivals, player]) {
+    const { friend } = this.race.world;
+    if (friend) {
+      const { x: fx, y: fy } = spot(friend);
+      this.map.fillStyle(COLORS.accent).fillCircle(fx, fy, 15);
+    }
+    for (const car of [...rivals, ...(friend ? [friend] : []), player]) {
       const { x: cx, y: cy } = spot(car);
       const mine = car === player;
       if (mine) this.map.fillStyle(0xffffff).fillCircle(cx, cy, 17);
@@ -236,8 +241,9 @@ export class HudScene extends Phaser.Scene {
     }
     let text = '';
     if (this.resumeIn) text = String(this.resumeIn);
-    else if (time < 0) text = String(Math.ceil(-time));
+    else if (time < 0) text = String(Math.min(3, Math.ceil(-time)));
     else if (time < this.goUntil) text = 'START!';
+    else if (ending && !world.over) text = 'Czekaj na\ndrugiego gracza';
     else if (carMessage(world, player)) text = carMessage(world, player);
     else if (time < this.hotUntil) text = 'Gorący silnik!\nPrzyhamuj';
     else if (time < this.lastLapUntil) text = 'Ostatnie\nokrążenie!';

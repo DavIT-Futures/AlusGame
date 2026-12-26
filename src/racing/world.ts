@@ -9,7 +9,7 @@ import { angleDiff, type Track } from './track';
 
 export const LAPS = 3;
 const STEP = 1 / 60;
-const COUNTDOWN = 3;
+export const COUNTDOWN = 3;
 /** Auto bliżej ziemi niż tyle pikseli wciąż ma przyczepność. */
 const TOUCH = 6;
 /** Od takiej temperatury silnik jest gorący, a przy 100 się przegrzewa. */
@@ -45,6 +45,8 @@ export interface Car {
   spec: CarSpec;
   /** Autem kieruje człowiek. Tylko takie auta zużywają paliwo, psują się i zbierają monety. */
   human: boolean;
+  /** Autem steruje drugi telefon. Tutaj tylko odtwarzamy jego jazdę. */
+  remote: RemoteCar | null;
   coins: number;
   ending: Ending | null;
   nextHit: number;
@@ -82,6 +84,30 @@ export interface Car {
   before: Place;
 }
 
+/** Ostatnia wiadomość o aucie z drugiego telefonu, przesuwana dalej z jego prędkością. */
+interface RemoteCar {
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  /** Kąt z wiadomości i to, jak szybko auto się obraca, w radianach na sekundę. */
+  sentAngle: number;
+  turn: number;
+  flying: boolean;
+  progress: number;
+  /** Czas wyścigu, z którego pochodzi wiadomość, i to, ile minęło od jej przyjścia. */
+  time: number;
+  age: number;
+}
+
+/** Wyścig przez internet: auto drugiego gracza i to, kto liczy ruch rywali. */
+export interface Online {
+  friend: CarSpec;
+  isHost: boolean;
+}
+
 export interface Place {
   x: number;
   y: number;
@@ -97,6 +123,9 @@ export type WorldEvent =
   | { type: 'item'; x: number; y: number; car: Car; item: Item }
   | { type: 'end'; x: number; y: number; car: Car; ending: Ending };
 
+/** Po tylu sekundach bez wiadomości auto z drugiego telefonu zwalnia i czeka. */
+const REMOTE_PATIENCE = 0.6;
+
 const IDLE: Controls = { steer: 0, gas: false, brake: false };
 
 const ITEM_RADIUS: Record<ItemKind, number> = {
@@ -109,6 +138,8 @@ export class World {
   readonly player: Car;
   /** Gracz, a w grze we dwóch obaj gracze. */
   readonly humans: Car[];
+  /** Drugi gracz w wyścigu przez internet. */
+  readonly friend: Car | null = null;
   readonly rivals: Car[];
   readonly cars: Car[];
   readonly items: Item[] = [];
@@ -127,14 +158,21 @@ export class World {
     playerSpec: CarSpec,
     private readonly random: () => number = Math.random,
     secondSpec: CarSpec | null = null,
+    readonly online: Online | null = null,
   ) {
     // Na starcie stoją zawsze cztery auta.
-    const rivals = secondSpec ? RIVALS.slice(0, 2) : RIVALS;
+    const rivals = secondSpec || online ? RIVALS.slice(0, 2) : RIVALS;
     this.rivals = rivals.map((spec, i) => this.placeCar(spec, -140 - i * 170, i % 2 ? 80 : -80));
-    this.player = this.placeCar(playerSpec, -140 - rivals.length * 170, 80, true);
+    // Na obu telefonach te same auta stoją w tych samych miejscach.
+    const side = online && !online.isHost ? -80 : 80;
+    this.player = this.placeCar(playerSpec, -140 - rivals.length * 170, side, true);
     this.humans = [this.player];
     if (secondSpec) this.humans.push(this.placeCar(secondSpec, -140 - rivals.length * 170, -80, true));
-    this.cars = [...this.humans, ...this.rivals];
+    if (online) {
+      this.friend = this.placeCar(online.friend, -140 - rivals.length * 170, -side);
+      for (const car of online.isHost ? [this.friend] : [this.friend, ...this.rivals]) car.remote = standing(car);
+    }
+    this.cars = [...this.humans, ...(this.friend ? [this.friend] : []), ...this.rivals];
     this.features = findFeatures(track);
     const lane = track.spec.half * 0.6;
     this.lanes = [-lane, 0, lane];
@@ -148,7 +186,7 @@ export class World {
   }
 
   get over(): boolean {
-    return this.humans.every((car) => car.ending !== null);
+    return this.humans.every((car) => car.ending !== null) && (!this.friend || this.friend.ending !== null);
   }
 
   lap(car: Car): number {
@@ -219,17 +257,70 @@ export class World {
     if (this.time < STEP) this.emit('go', this.player);
 
     this.humans.forEach((car, i) => this.drive(car, (car.ending === null && controls[i]) || IDLE));
-    for (const rival of this.rivals) this.drive(rival, this.autopilot(rival));
+    for (const car of this.cars) if (car.remote) this.follow(car, car.remote);
+    for (const rival of this.rivals) if (!rival.remote) this.drive(rival, this.autopilot(rival));
 
     for (let i = 0; i < this.cars.length; i++) {
       for (let j = i + 1; j < this.cars.length; j++) this.collideCars(this.cars[i]!, this.cars[j]!);
     }
-    for (const car of this.cars) this.touchItems(car);
+    for (const car of this.cars) if (!car.remote) this.touchItems(car);
     if (this.time >= this.nextTrail) {
       this.nextTrail += TRAIL_STEP;
       addToTrail(this.trail, this.player);
     }
     for (const car of this.humans) if (car.ending === null) this.checkEnding(car);
+  }
+
+  /** Kto wygrał ten pojedynek. Kto dojechał, wygrywa z tym, kto nie dojechał. Null oznacza remis. */
+  winner(a: Car, b: Car): Car | null {
+    if (a.ending !== 'finish' && b.ending !== 'finish') return null;
+    return this.place(a) < this.place(b) ? a : b;
+  }
+
+  /** Auta, o których drugi telefon musi wiedzieć ode mnie: moje, a od założyciela pokoju także rywale. */
+  packCars(): number[][] {
+    return (this.online?.isHost ? [this.player, ...this.rivals] : [this.player]).map(packCar);
+  }
+
+  /** Przyjmuje miejsca aut z drugiego telefonu. */
+  unpackCars(time: number, packed: number[][]): void {
+    if (!this.friend) return;
+    const cars = this.online?.isHost ? [this.friend] : [this.friend, ...this.rivals];
+    cars.forEach((car, i) => {
+      if (packed[i] && car.remote && time > car.remote.time) unpackCar(car, car.remote, time, Math.max(0, Math.min(0.4, this.time - time)), packed[i]);
+    });
+  }
+
+  /** Wyścig przez internet nie czeka na nikogo. Kto na chwilę wyszedł z gry, wraca do bieżącego czasu. */
+  catchUp(time: number): void {
+    if (time - this.time > 0.4) this.time = time;
+  }
+
+  /** Auto z drugiego telefonu płynie do miejsca z ostatniej wiadomości. */
+  private follow(car: Car, remote: RemoteCar): void {
+    remote.age += STEP;
+    const isLive = remote.age < REMOTE_PATIENCE;
+    if (isLive) {
+      remote.x += remote.vx * STEP;
+      remote.y += remote.vy * STEP;
+      if (remote.age < 0.2) remote.angle += remote.turn * STEP;
+    }
+    car.vx = isLive ? remote.vx : 0;
+    car.vy = isLive ? remote.vy : 0;
+    const isFar = Math.hypot(remote.x - car.x, remote.y - car.y) > 400;
+    const ease = isFar ? 1 : 0.14;
+    car.x += car.vx * STEP;
+    car.y += car.vy * STEP;
+    car.x += (remote.x - car.x) * ease;
+    car.y += (remote.y - car.y) * ease;
+    car.angle += angleDiff(car.angle, remote.angle) * Math.max(ease, 0.2);
+    const spot = this.track.locate(car.x, car.y, isFar ? remote.progress : car.progress);
+    car.progress = spot.distance;
+    car.offset = spot.offset;
+    car.ground = this.heightAt(car);
+    car.flying = remote.flying;
+    car.z = remote.flying ? Math.max(car.ground, car.z + (remote.z - car.z) * 0.25) : car.ground + (car.z - car.ground) * 0.6;
+    if (isFar) car.before = { x: car.x, y: car.y, z: car.z, ground: car.ground, angle: car.angle };
   }
 
   private drive(car: Car, controls: Controls): void {
@@ -426,7 +517,7 @@ export class World {
   /** Rywale lekko czekają na gracza albo go gonią, żeby wyścig był ciekawy. */
   private rubberBand(car: Car): number {
     if (car.finishedAt !== null) return 0.6;
-    const lead = car.progress - Math.max(...this.humans.map((human) => human.progress));
+    const lead = car.progress - Math.max(this.friend?.progress ?? -Infinity, ...this.humans.map((human) => human.progress));
     return 1 - Math.max(-0.08, Math.min(0.14, lead / 9000));
   }
 
@@ -452,7 +543,7 @@ export class World {
   }
 
   private collideCars(a: Car, b: Car): void {
-    if (Math.abs(a.z - b.z) > 30 || Math.hypot(a.x - b.x, a.y - b.y) > 150) return;
+    if ((a.remote && b.remote) || Math.abs(a.z - b.z) > 30 || Math.hypot(a.x - b.x, a.y - b.y) > 150) return;
     let deepest = 0;
     let nx = 0;
     let ny = 0;
@@ -471,17 +562,26 @@ export class World {
 
     // Cięższe auto mniej się odbija.
     const share = b.spec.armor / (a.spec.armor + b.spec.armor);
-    a.x -= nx * deepest * share;
-    a.y -= ny * deepest * share;
-    b.x += nx * deepest * (1 - share);
-    b.y += ny * deepest * (1 - share);
+    // Auto z drugiego telefonu odbija się tam, a tutaj tylko moje.
+    if (!a.remote) {
+      a.x -= nx * deepest * share;
+      a.y -= ny * deepest * share;
+    }
+    if (!b.remote) {
+      b.x += nx * deepest * (1 - share);
+      b.y += ny * deepest * (1 - share);
+    }
     const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (closing <= 0) return;
     const push = closing * 1.5;
-    a.vx -= nx * push * share;
-    a.vy -= ny * push * share;
-    b.vx += nx * push * (1 - share);
-    b.vy += ny * push * (1 - share);
+    if (!a.remote) {
+      a.vx -= nx * push * share;
+      a.vy -= ny * push * share;
+    }
+    if (!b.remote) {
+      b.vx += nx * push * (1 - share);
+      b.vy += ny * push * (1 - share);
+    }
 
     for (const car of [a, b]) {
       // Przy ocieraniu się uszkodzenia nie sumują się w każdej klatce.
@@ -581,7 +681,7 @@ export class World {
     const spot = this.track.at(progress, offset);
     const angle = this.track.angleAt(progress);
     return {
-      spec, human, coins: 0, ending: null, nextHit: 0, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, vz: 0, steer: 0,
+      spec, human, remote: null, coins: 0, ending: null, nextHit: 0, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, heat: 0, overheated: false, finishedAt: null,
       lane: offset, touching: new Set(), before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };
@@ -648,6 +748,21 @@ export class World {
       this.items.push({ kind: 'decor', x, y, radius: ITEM_RADIUS.decor * size, distance: 0, offset: 0, hiddenUntil: -Infinity, size });
     }
   }
+}
+
+const standing = ({ x, y, z, angle, progress }: Car): RemoteCar => ({ x, y, z, angle, sentAngle: angle, progress, vx: 0, vy: 0, turn: 0, flying: false, time: -Infinity, age: 0 });
+
+function packCar({ x, y, z, angle, vx, vy, flying, progress, finishedAt }: Car): number[] {
+  return [x, y, z, angle * 100, vx, vy, Number(flying), progress, finishedAt === null ? -1 : finishedAt * 1000].map(Math.round);
+}
+
+function unpackCar(car: Car, remote: RemoteCar, time: number, delay: number, packed: number[]): void {
+  const [x = 0, y = 0, z = 0, angle = 0, vx = 0, vy = 0, flying = 0, progress = 0, finishedAt = -1] = packed;
+  const passed = time - remote.time;
+  const turn = passed < 0.5 ? angleDiff(remote.sentAngle, angle / 100) / passed : 0;
+  // Wiadomość szła chwilę, więc auto jest już kawałek dalej.
+  Object.assign(remote, { x: x + vx * delay, y: y + vy * delay, z, angle: angle / 100 + turn * Math.min(delay, 0.2), sentAngle: angle / 100, vx, vy, turn, flying: flying === 1, progress, time, age: 0 });
+  if (finishedAt >= 0) car.finishedAt ??= finishedAt / 1000;
 }
 
 function circles(car: Car): { x: number; y: number }[] {

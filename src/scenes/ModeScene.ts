@@ -19,7 +19,7 @@ export class ModeScene extends Phaser.Scene {
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
     addText(this, x, height * 0.17, 'Wyścigi', 150, { color: COLORS.title });
 
-    const start = (mode: 'single' | 'cup' | 'duel', scene: string) => () => {
+    const start = (mode: 'single' | 'cup' | 'duel' | 'online', scene: string) => () => {
       progress.mode = mode;
       save();
       this.scene.start(scene);
@@ -37,8 +37,10 @@ export class ModeScene extends Phaser.Scene {
       going ? t('Jedziesz dalej: wyścig {race} z {all}', { race: cup.race + 1, all: TRACKS.length }) : t('{all} wyścigów, od łatwych do trudnych', { all: TRACKS.length }),
       50,
     );
-    addButton(this, x, height * 0.67, 860, 'Gra we dwóch', start('duel', 'duel'), big);
-    addText(this, x, height * 0.67 + 140, 'Na jednym telefonie, ekran na pół', 50);
+    const half = { ...big, fontSize: 60 };
+    addButton(this, x - 220, height * 0.67, 420, 'Jeden telefon', start('duel', 'duel'), half);
+    addButton(this, x + 220, height * 0.67, 420, 'Internet', start('online', 'online'), half);
+    addText(this, x, height * 0.67 + 140, 'Gra we dwóch', 50);
     addButton(this, x, height * 0.85, 860, 'Edytor tras', () => this.scene.start('editor'), { height: 160, fontSize: 76 });
     addText(this, x, height * 0.85 + 125, 'Narysuj własną trasę', 50);
     restartOnResize(this);

@@ -15,7 +15,7 @@ export interface Settings {
 }
 
 /** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
-const TEMPO: Record<Settings['tempo'], number> = { slow: 0.95, normal: 1.17, fast: 1.4 };
+export const TEMPO: Record<Settings['tempo'], number> = { slow: 0.95, normal: 1.17, fast: 1.4 };
 
 /** Monety, kupione auta, wybory i rekordy, zapamiętane w telefonie. */
 interface Progress extends Settings {
@@ -27,8 +27,8 @@ interface Progress extends Settings {
   /** Najlepszy czas w sekundach dla pary „tor/poziom”. */
   best: Record<string, number>;
   muted: boolean;
-  /** Jeden wyścig, mistrzostwa albo gra we dwóch na jednym telefonie. */
-  mode: 'single' | 'cup' | 'duel';
+  /** Jeden wyścig, mistrzostwa albo gra we dwóch: na jednym telefonie lub przez internet. */
+  mode: 'single' | 'cup' | 'duel' | 'online';
   /** Auto drugiego gracza. */
   secondCar: string;
   cup: Cup | null;

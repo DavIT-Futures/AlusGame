@@ -9,6 +9,8 @@ import { EditorScene } from './scenes/EditorScene';
 import { GarageScene } from './scenes/GarageScene';
 import { HudScene } from './scenes/HudScene';
 import { ModeScene } from './scenes/ModeScene';
+import { OnlineHudScene } from './scenes/OnlineHudScene';
+import { OnlineScene } from './scenes/OnlineScene';
 import { OptionsScene } from './scenes/OptionsScene';
 import { RaceScene } from './scenes/RaceScene';
 import { TitleScene } from './scenes/TitleScene';
@@ -26,7 +28,7 @@ function start(): void {
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
     // Kierowanie i hamulec to kilka palców naraz, a graczy może być dwóch.
     input: { activePointers: 8 },
-    scene: [TitleScene, CreditsScene, OptionsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, EditorScene, DuelScene, RaceScene, HudScene, DuelHudScene],
+    scene: [TitleScene, CreditsScene, OptionsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, EditorScene, DuelScene, OnlineScene, RaceScene, HudScene, DuelHudScene, OnlineHudScene],
   });
   game.events.once(Phaser.Core.Events.READY, () => handleBack(game));
   watchForUpdates((update) => game.registry.set('update', update));
