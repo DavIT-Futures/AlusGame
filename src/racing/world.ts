@@ -43,6 +43,11 @@ export interface Controls {
 
 export interface Car {
   spec: CarSpec;
+  /** Autem kieruje człowiek. Tylko takie auta zużywają paliwo, psują się i zbierają monety. */
+  human: boolean;
+  coins: number;
+  ending: Ending | null;
+  nextHit: number;
   x: number;
   y: number;
   angle: number;
@@ -87,10 +92,12 @@ export interface Place {
 
 export type Ending = 'finish' | 'fuel' | 'crash';
 export type WorldEvent =
-  | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat'; x: number; y: number }
-  | { type: 'hit'; x: number; y: number; power: number }
-  | { type: 'item'; x: number; y: number; item: Item }
-  | { type: 'end'; x: number; y: number; ending: Ending };
+  | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat'; x: number; y: number; car: Car }
+  | { type: 'hit'; x: number; y: number; car: Car; power: number }
+  | { type: 'item'; x: number; y: number; car: Car; item: Item }
+  | { type: 'end'; x: number; y: number; car: Car; ending: Ending };
+
+const IDLE: Controls = { steer: 0, gas: false, brake: false };
 
 const ITEM_RADIUS: Record<ItemKind, number> = {
   cone: 26, tires: 40, rock: 44, hole: 44, oil: 62, fuel: 48, repair: 48, coin: 44, decor: 46,
@@ -100,30 +107,34 @@ const SOLID: ReadonlySet<ItemKind> = new Set(['tires', 'rock', 'decor']);
 export class World {
   time = -COUNTDOWN;
   readonly player: Car;
+  /** Gracz, a w grze we dwóch obaj gracze. */
+  readonly humans: Car[];
   readonly rivals: Car[];
   readonly cars: Car[];
   readonly items: Item[] = [];
   readonly features: Features;
   /** Trzy pasy, po których jeżdżą rywale i na których leżą przedmioty. */
   private readonly lanes: readonly number[];
-  coins = 0;
-  ending: Ending | null = null;
   /** Przejazd gracza, zapisywany co TRAIL_STEP sekundy. */
   readonly trail: number[] = [];
   private nextTrail = 0;
   private events: WorldEvent[] = [];
   private leftover = 0;
-  private nextCarHit = 0;
 
   constructor(
     readonly track: Track,
     readonly level: Level,
     playerSpec: CarSpec,
     private readonly random: () => number = Math.random,
+    secondSpec: CarSpec | null = null,
   ) {
-    this.rivals = RIVALS.map((spec, i) => this.placeCar(spec, -140 - i * 170, i % 2 ? 80 : -80));
-    this.player = this.placeCar(playerSpec, -140 - RIVALS.length * 170, 80);
-    this.cars = [this.player, ...this.rivals];
+    // Na starcie stoją zawsze cztery auta.
+    const rivals = secondSpec ? RIVALS.slice(0, 2) : RIVALS;
+    this.rivals = rivals.map((spec, i) => this.placeCar(spec, -140 - i * 170, i % 2 ? 80 : -80));
+    this.player = this.placeCar(playerSpec, -140 - rivals.length * 170, 80, true);
+    this.humans = [this.player];
+    if (secondSpec) this.humans.push(this.placeCar(secondSpec, -140 - rivals.length * 170, -80, true));
+    this.cars = [...this.humans, ...this.rivals];
     this.features = findFeatures(track);
     const lane = track.spec.half * 0.6;
     this.lanes = [-lane, 0, lane];
@@ -131,22 +142,21 @@ export class World {
     this.placeDecor();
   }
 
+  /** Wyścig trwa, dopóki jedzie choć jeden gracz. */
   get racing(): boolean {
-    return this.time >= 0 && this.ending === null;
+    return this.time >= 0 && !this.over;
   }
 
-  get lap(): number {
-    return Math.min(LAPS, Math.max(1, Math.floor(this.player.progress / this.track.length) + 1));
+  get over(): boolean {
+    return this.humans.every((car) => car.ending !== null);
   }
 
-  get place(): number {
-    const mine = this.player;
-    const ahead = this.rivals.filter((rival) =>
-      mine.finishedAt !== null
-        ? rival.finishedAt !== null && rival.finishedAt < mine.finishedAt
-        : rival.finishedAt !== null || rival.progress > mine.progress,
-    );
-    return ahead.length + 1;
+  lap(car: Car): number {
+    return Math.min(LAPS, Math.max(1, Math.floor(car.progress / this.track.length) + 1));
+  }
+
+  place(car: Car): number {
+    return this.ranking().indexOf(car) + 1;
   }
 
   /** Auta w kolejności od pierwszego miejsca. */
@@ -154,9 +164,8 @@ export class World {
     return [...this.cars].sort((a, b) => (a.finishedAt ?? 1e9) - (b.finishedAt ?? 1e9) || b.progress - a.progress);
   }
 
-  /** Czy gracz jedzie pod prąd. */
-  get wrongWay(): boolean {
-    const { vx, vy, progress, angle } = this.player;
+  /** Czy auto jedzie pod prąd. */
+  isWrongWay({ vx, vy, progress, angle }: Car): boolean {
     const road = this.track.angleAt(progress);
     return (
       Math.hypot(vx, vy) > 120 &&
@@ -166,7 +175,7 @@ export class World {
   }
 
   /** Przesuwa świat o podany czas i zwraca, co się w tym czasie wydarzyło. */
-  update(seconds: number, controls: Controls): WorldEvent[] {
+  update(seconds: number, ...controls: Controls[]): WorldEvent[] {
     this.events = [];
     // Po zacięciu telefonu nie nadrabiamy całej przerwy naraz.
     this.leftover = Math.min(this.leftover + seconds, STEP * 9);
@@ -196,7 +205,7 @@ export class World {
     };
   }
 
-  private step(controls: Controls): void {
+  private step(controls: Controls[]): void {
     for (const car of this.cars) {
       const { x, y, z, ground, angle } = car;
       car.before = { x, y, z, ground, angle };
@@ -209,8 +218,7 @@ export class World {
     }
     if (this.time < STEP) this.emit('go', this.player);
 
-    const idle: Controls = { steer: 0, gas: false, brake: false };
-    this.drive(this.player, this.ending === null ? controls : idle);
+    this.humans.forEach((car, i) => this.drive(car, (car.ending === null && controls[i]) || IDLE));
     for (const rival of this.rivals) this.drive(rival, this.autopilot(rival));
 
     for (let i = 0; i < this.cars.length; i++) {
@@ -221,12 +229,11 @@ export class World {
       this.nextTrail += TRAIL_STEP;
       addToTrail(this.trail, this.player);
     }
-    if (this.ending === null) this.checkEnding();
+    for (const car of this.humans) if (car.ending === null) this.checkEnding(car);
   }
 
   private drive(car: Car, controls: Controls): void {
     const { spec } = car;
-    const isPlayer = car === this.player;
     const oldAngle = car.angle;
     const cos = Math.cos(oldAngle);
     const sin = Math.sin(oldAngle);
@@ -238,7 +245,7 @@ export class World {
     if (car.flying) {
       // W powietrzu silnik szybko stygnie.
       car.heat = Math.max(0, car.heat - 20 * STEP);
-      if (isPlayer && car.jumped) this.spinInAir(car, controls);
+      if (car.human && car.jumped) this.spinInAir(car, controls);
     } else {
       // Pod górę auto zwalnia, a z górki się rozpędza.
       const slope = (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
@@ -251,10 +258,10 @@ export class World {
       const surface = handling(this.track.spec.surface, spec);
       const top = spec.speed * surface.speed * condition * (car.overheated ? 0.55 : 1) * (onRoad ? 1 : spec.offroad);
 
-      if (isPlayer) this.warm(car, controls, forward / top);
+      if (car.human) this.warm(car, controls, forward / top);
       if (controls.gas && hasFuel) {
         if (forward < top) forward = Math.min(top, forward + spec.accel * surface.accel * (1.15 - 0.75 * Math.max(0, forward / top)) * STEP);
-        if (isPlayer) car.fuel = Math.max(0, car.fuel - (100 / (this.level.fuelSeconds * spec.tank)) * STEP);
+        if (car.human) car.fuel = Math.max(0, car.fuel - (100 / (this.level.fuelSeconds * spec.tank)) * STEP);
       } else if (!controls.brake) {
         forward -= Math.sign(forward) * Math.min(Math.abs(forward), (hasFuel ? 200 : 120) * STEP);
       }
@@ -329,7 +336,7 @@ export class World {
       car.z = z;
       car.vz = fall;
     } else {
-      if (car.flying && car === this.player && climb - car.vz > 190) this.emit('land', car);
+      if (car.flying && car.human && climb - car.vz > 190) this.emit('land', car);
       car.z = car.ground;
       car.vz = Math.max(-600, Math.min(600, climb));
     }
@@ -339,7 +346,7 @@ export class World {
       car.spinSpeed = 0;
     } else if (!car.jumped && car.z - car.ground > 26) {
       car.jumped = true;
-      if (car === this.player) this.emit('jump', car);
+      if (car.human) this.emit('jump', car);
     }
   }
 
@@ -381,7 +388,7 @@ export class World {
     this.followGround(car, previousGround);
 
     const lap = Math.floor(car.progress / length);
-    if (car === this.player && lap > Math.floor(previous / length) && lap > 0 && lap < LAPS) this.emit('lap', car);
+    if (car.human && lap > Math.floor(previous / length) && lap > 0 && lap < LAPS) this.emit('lap', car);
     if (car.progress >= LAPS * length && car.finishedAt === null) car.finishedAt = this.time;
 
     // Kto zgubi drogę, wraca na nią po chwili.
@@ -397,7 +404,7 @@ export class World {
     car.ground = this.heightAt(car);
     car.z = car.ground;
     car.before = { x: car.x, y: car.y, z: car.z, ground: car.ground, angle: car.angle };
-    if (car === this.player) this.emit('respawn', car);
+    if (car.human) this.emit('respawn', car);
   }
 
   /** Kierowca komputerowy: patrzy przed siebie, zwalnia przed zakrętem i omija przeszkody. */
@@ -407,7 +414,7 @@ export class World {
     const target = this.track.at(car.progress + 170 + speed * 0.22, car.lane);
     const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
     const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
-    const pace = car === this.player ? 1 : this.level.rivalPace * this.rubberBand(car);
+    const pace = car.human ? 1 : this.level.rivalPace * this.rubberBand(car);
     const wanted = car.spec.speed * handling(this.track.spec.surface, car.spec).speed * pace * (1 - Math.min(0.4, bend * 0.25));
     return {
       steer: Math.max(-1, Math.min(1, turn * 3)),
@@ -419,7 +426,7 @@ export class World {
   /** Rywale lekko czekają na gracza albo go gonią, żeby wyścig był ciekawy. */
   private rubberBand(car: Car): number {
     if (car.finishedAt !== null) return 0.6;
-    const lead = car.progress - this.player.progress;
+    const lead = car.progress - Math.max(...this.humans.map((human) => human.progress));
     return 1 - Math.max(-0.08, Math.min(0.14, lead / 9000));
   }
 
@@ -437,7 +444,7 @@ export class World {
       for (const item of ahead) {
         if (Math.abs(item.offset - lane) > item.radius + 42) continue;
         if (!isGood(item)) sum += 3;
-        else if (car === this.player) sum -= item.kind === 'fuel' ? 2 : 1;
+        else if (car.human) sum -= item.kind === 'fuel' ? 2 : 1;
       }
       return sum;
     };
@@ -476,12 +483,12 @@ export class World {
     b.vx += nx * push * (1 - share);
     b.vy += ny * push * (1 - share);
 
-    const player = a === this.player ? a : b === this.player ? b : null;
-    // Przy ocieraniu się uszkodzenia nie sumują się w każdej klatce.
-    if (player && closing > 60 && this.time > this.nextCarHit) {
-      this.nextCarHit = this.time + 0.5;
-      this.damage(player, closing * 0.03);
-      this.events.push({ type: 'hit', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, power: closing });
+    for (const car of [a, b]) {
+      // Przy ocieraniu się uszkodzenia nie sumują się w każdej klatce.
+      if (!car.human || closing <= 60 || this.time <= car.nextHit) continue;
+      car.nextHit = this.time + 0.5;
+      this.damage(car, closing * 0.03);
+      this.events.push({ type: 'hit', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, car, power: closing });
     }
   }
 
@@ -495,7 +502,7 @@ export class World {
         continue;
       }
       if (item.kind === 'fuel' || item.kind === 'repair' || item.kind === 'coin') {
-        if (car === this.player && this.ending === null) this.collect(car, item);
+        if (car.human && car.ending === null) this.collect(car, item);
         continue;
       }
       // W powietrzu przelatuje się nad przeszkodami.
@@ -509,10 +516,11 @@ export class World {
   private collect(car: Car, item: Item): void {
     if (item.kind === 'fuel') car.fuel = Math.min(100, car.fuel + 35);
     if (item.kind === 'repair') car.health = Math.min(100, car.health + 35);
-    if (item.kind === 'coin') this.coins++;
+    if (item.kind === 'coin') car.coins++;
     // Moneta jest jedna na wyścig, paliwo i naprawa wracają na następne okrążenie.
-    item.hiddenUntil = item.kind === 'coin' ? Infinity : this.time + 9;
-    this.events.push({ type: 'item', x: item.x, y: item.y, item });
+    // We dwóch wracają szybciej, żeby starczyło dla jadącego z tyłu.
+    item.hiddenUntil = item.kind === 'coin' ? Infinity : this.time + (this.humans.length > 1 ? 1.5 : 9);
+    this.events.push({ type: 'item', x: item.x, y: item.y, car, item });
   }
 
   private runOver(car: Car, item: Item): void {
@@ -530,7 +538,7 @@ export class World {
     if (item.kind === 'oil') car.slipUntil = this.time + 1;
     car.vx *= slow;
     car.vy *= slow;
-    if (car === this.player) this.events.push({ type: 'item', x: item.x, y: item.y, item });
+    if (car.human) this.events.push({ type: 'item', x: item.x, y: item.y, car, item });
   }
 
   private bounce(car: Car, item: Item, circle: { x: number; y: number }): void {
@@ -549,32 +557,31 @@ export class World {
     // Przeszkoda na drodze rozpada się po uderzeniu, żeby nikt na niej nie utknął.
     if (item.kind !== 'decor') item.hiddenUntil = this.time + 8;
     this.damage(car, closing * (item.kind === 'tires' ? 0.012 : 0.03));
-    if (car === this.player) this.events.push({ type: 'hit', x: circle.x, y: circle.y, power: closing });
+    if (car.human) this.events.push({ type: 'hit', x: circle.x, y: circle.y, car, power: closing });
   }
 
   private damage(car: Car, amount: number): void {
     // Rywale odbijają się i zwalniają, ale zawsze dojeżdżają do mety.
-    if (car !== this.player || this.ending !== null) return;
+    if (!car.human || car.ending !== null) return;
     car.health = Math.max(0, car.health - (amount * this.level.damage) / car.spec.armor);
   }
 
-  private checkEnding(): void {
-    const car = this.player;
-    if (car.finishedAt !== null) this.ending = 'finish';
-    else if (car.health <= 0) this.ending = 'crash';
-    else if (car.fuel <= 0 && !car.flying && Math.hypot(car.vx, car.vy) < 25) this.ending = 'fuel';
-    if (this.ending) this.events.push({ type: 'end', x: car.x, y: car.y, ending: this.ending });
+  private checkEnding(car: Car): void {
+    if (car.finishedAt !== null) car.ending = 'finish';
+    else if (car.health <= 0) car.ending = 'crash';
+    else if (car.fuel <= 0 && !car.flying && Math.hypot(car.vx, car.vy) < 25) car.ending = 'fuel';
+    if (car.ending) this.events.push({ type: 'end', x: car.x, y: car.y, car, ending: car.ending });
   }
 
   private emit(type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat', car: Car): void {
-    this.events.push({ type, x: car.x, y: car.y });
+    this.events.push({ type, x: car.x, y: car.y, car });
   }
 
-  private placeCar(spec: CarSpec, progress: number, offset: number): Car {
+  private placeCar(spec: CarSpec, progress: number, offset: number, human = false): Car {
     const spot = this.track.at(progress, offset);
     const angle = this.track.angleAt(progress);
     return {
-      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, vz: 0, steer: 0,
+      spec, human, coins: 0, ending: null, nextHit: 0, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, heat: 0, overheated: false, finishedAt: null,
       lane: offset, touching: new Set(), before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };

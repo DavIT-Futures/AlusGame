@@ -3,6 +3,8 @@ import * as Phaser from 'phaser';
 import { handleBack } from './back';
 import { CreditsScene } from './scenes/CreditsScene';
 import { CupScene } from './scenes/CupScene';
+import { DuelHudScene } from './scenes/DuelHudScene';
+import { DuelScene } from './scenes/DuelScene';
 import { EditorScene } from './scenes/EditorScene';
 import { GarageScene } from './scenes/GarageScene';
 import { HudScene } from './scenes/HudScene';
@@ -22,9 +24,9 @@ function start(): void {
     backgroundColor: '#16213e',
     // Logiczny rozmiar ekranu. EXPAND dodaje miejsce na wyższych i szerszych ekranach zamiast pasów po bokach.
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
-    // Kierowanie i hamulec to kilka palców naraz.
-    input: { activePointers: 4 },
-    scene: [TitleScene, CreditsScene, OptionsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, EditorScene, RaceScene, HudScene],
+    // Kierowanie i hamulec to kilka palców naraz, a graczy może być dwóch.
+    input: { activePointers: 8 },
+    scene: [TitleScene, CreditsScene, OptionsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, EditorScene, DuelScene, RaceScene, HudScene, DuelHudScene],
   });
   game.events.once(Phaser.Core.Events.READY, () => handleBack(game));
   watchForUpdates((update) => game.registry.set('update', update));

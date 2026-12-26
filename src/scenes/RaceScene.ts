@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, tempo } from '../racing/progress';
+import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { buzz, sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
@@ -15,6 +15,7 @@ import { addText } from '../ui';
 import type { HudScene } from './HudScene';
 
 const ZOOM = 0.92;
+const DUEL_ZOOM = 0.78;
 /** Środek obrazu, trochę wyżej niż środek ekranu, bo na dole są przyciski. */
 const CENTER_Y = 0.46;
 /** Jak daleko kamera wybiega przed auto przy pełnej prędkości, w poziomie i w pionie. */
@@ -81,6 +82,8 @@ function keepScreenOn(): () => void {
 export class RaceScene extends Phaser.Scene {
   world!: World;
   controls: Controls = { steer: 0, gas: true, brake: false };
+  /** Przyciski drugiego gracza. */
+  controls2: Controls = { steer: 0, gas: true, brake: false };
   result: RaceResult | null = null;
   private carImages = new Map<Car, CarImage>();
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
@@ -91,12 +94,18 @@ export class RaceScene extends Phaser.Scene {
   private ghostCar: { model: CarModel; body: Phaser.GameObjects.Graphics } | null = null;
   /** Gdzie duch jest teraz, także dla mapki. */
   ghostPlace: GhostPlace | null = null;
-  private look = { x: 0, y: 0 };
+  /** Kamera każdego gracza i to, jak daleko wybiega przed auto. */
+  private views: { car: Car; camera: Phaser.Cameras.Scene2D.Camera; look: Point }[] = [];
   private skids: Phaser.GameObjects.Image[] = [];
   private nextSkid = 0;
   /** Gdzie ostatnio były tylne koła ślizgającego się auta. */
   private skidding = new Map<Car, Point[]>();
   private nextPuff = 0;
+
+  /** Dwóch graczy na podzielonym ekranie. */
+  get duel(): boolean {
+    return this.world.humans.length > 1;
+  }
 
   constructor() {
     super('race');
@@ -104,8 +113,9 @@ export class RaceScene extends Phaser.Scene {
 
   create(): void {
     const track = new Track(chosenTrack());
-    this.world = new World(track, chosenLevel(), chosenCar(), seededRandom(track.spec.seed));
+    this.world = new World(track, chosenLevel(), chosenCar(), seededRandom(track.spec.seed), progress.mode === 'duel' ? secondCar() : null);
     this.controls = { steer: 0, gas: true, brake: false };
+    this.controls2 = { ...this.controls };
     this.result = null;
     this.carImages.clear();
     this.itemImages.clear();
@@ -113,16 +123,18 @@ export class RaceScene extends Phaser.Scene {
     this.skids = [];
     this.nextSkid = 0;
     this.skidding.clear();
-    const { angle } = this.world.player;
-    const ahead = project(Math.cos(angle), Math.sin(angle));
-    this.look = { x: ahead.x * LOOK_AHEAD.x * 0.5, y: ahead.y * LOOK_AHEAD.y * 0.5 };
+    this.views = this.world.humans.map((car, i) => {
+      const ahead = project(Math.cos(car.angle), Math.sin(car.angle));
+      const camera = i === 0 ? this.cameras.main : this.cameras.add();
+      return { car, camera, look: { x: ahead.x * LOOK_AHEAD.x * 0.5, y: ahead.y * LOOK_AHEAD.y * 0.5 } };
+    });
 
     this.drawTrack(track);
     this.addItems(track);
     for (const car of this.world.cars) {
       this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0, z: 0, jolt: 0 });
     }
-    this.ghost = loadGhost(recordKey());
+    this.ghost = this.duel ? null : loadGhost(recordKey());
     this.ghostPlace = null;
     const ghostSpec = CARS.find((car) => car.id === this.ghost?.car);
     this.ghostCar = this.ghost && ghostSpec && progress.ghost
@@ -136,19 +148,20 @@ export class RaceScene extends Phaser.Scene {
       .setDepth(DEPTH.effects);
 
     this.show(0);
-    this.scene.launch('hud');
+    const hud = this.duel ? 'duelhud' : 'hud';
+    this.scene.launch(hud);
     const letScreenSleep = keepScreenOn();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       letScreenSleep();
       sound.stopEngine();
-      this.scene.stop('hud');
+      this.scene.stop(hud);
     });
   }
 
   override update(_time: number, delta: number): void {
-    const events = this.world.update((delta / 1000) * tempo(), this.controls);
+    const events = this.world.update((delta / 1000) * tempo(), this.controls, this.controls2);
     for (const event of events) this.react(event);
-    if (this.world.racing) sound.engine(Math.hypot(this.world.player.vx, this.world.player.vy));
+    if (this.world.racing) sound.engine(Math.max(...this.world.humans.map((car) => Math.hypot(car.vx, car.vy))));
     this.addSmoke();
     for (const car of this.world.cars) this.addSkids(car);
     this.show(delta / 1000);
@@ -201,26 +214,38 @@ export class RaceScene extends Phaser.Scene {
 
   private show(seconds: number): void {
     const { player, time } = this.world;
-    const { width, height } = this.scale;
-
-    // Tor zawsze stoi tak samo, a obraca się tylko auto. Kamera wybiega w stronę jazdy, żeby było widać drogę.
-    const ease = Math.min(1, seconds * 2.6);
-    const speed = project(player.vx / player.spec.speed, player.vy / player.spec.speed);
-    this.look.x += (speed.x * LOOK_AHEAD.x - this.look.x) * ease;
-    this.look.y += (speed.y * LOOK_AHEAD.y - this.look.y) * ease;
-    const seen = this.world.seen(player);
-    const center = project(seen.x, seen.y, seen.z * 0.6);
-    this.cameras.main
-      .setOrigin(0.5, CENTER_Y)
-      .setZoom(ZOOM)
-      .setScroll(center.x + this.look.x - width / 2, center.y + this.look.y - height * CENTER_Y);
+    this.views.forEach((_, i) => this.moveCamera(i, seconds));
 
     for (const [car, image] of this.carImages) this.showCar(car, image, seconds);
-    this.showGhost(seen);
+    this.showGhost(this.world.seen(player));
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
       if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
     }
+  }
+
+  /** Tor zawsze stoi tak samo, a obraca się tylko auto. Kamera wybiega w stronę jazdy, żeby było widać drogę. */
+  private moveCamera(player: number, seconds: number): void {
+    const { car, camera, look } = this.views[player]!;
+    const { width } = this.scale;
+    const height = this.duel ? this.scale.height / 2 : this.scale.height;
+    const reach = this.duel ? 0.65 : 1;
+    const ease = Math.min(1, seconds * 2.6);
+    const speed = project(car.vx / car.spec.speed, car.vy / car.spec.speed);
+    look.x += (speed.x * LOOK_AHEAD.x * reach - look.x) * ease;
+    look.y += (speed.y * LOOK_AHEAD.y * reach - look.y) * ease;
+    const seen = this.world.seen(car);
+    const center = project(seen.x, seen.y, seen.z * 0.6);
+    // Drugi gracz siedzi naprzeciwko, więc jego górna połowa ekranu jest odwrócona.
+    const flipped = player === 1;
+    const originY = flipped ? 1 - CENTER_Y : CENTER_Y;
+    const top = this.duel && !flipped ? height : 0;
+    if (camera.y !== top || camera.width !== width || camera.height !== height) camera.setViewport(0, top, width, height);
+    camera
+      .setOrigin(0.5, originY)
+      .setZoom(this.duel ? DUEL_ZOOM : ZOOM)
+      .setRotation(flipped ? Math.PI : 0)
+      .setScroll(center.x + look.x - width / 2, center.y + look.y - height * originY);
   }
 
   private showGhost(player: Point): void {
@@ -276,7 +301,7 @@ export class RaceScene extends Phaser.Scene {
     const sin = Math.sin(car.angle);
     const forward = car.vx * cos + car.vy * sin;
     const sideways = Math.abs(car.vy * cos - car.vx * sin);
-    const braking = car === this.world.player && this.controls.brake && forward > 150;
+    const braking = forward > 150 && ((car === this.world.humans[0] && this.controls.brake) || (car === this.world.humans[1] && this.controls2.brake));
     if (car.flying || (sideways < SKID_SPEED && !braking)) {
       this.skidding.delete(car);
       return;
@@ -309,9 +334,13 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private addSmoke(): void {
-    const { player, time, racing } = this.world;
-    if (!racing || time < this.nextPuff || player.flying) return;
+    const { humans, time, racing } = this.world;
+    if (!racing || time < this.nextPuff) return;
     this.nextPuff = time + 0.05;
+    for (const car of humans) if (!car.flying) this.addCarSmoke(car);
+  }
+
+  private addCarSmoke(player: Car): void {
     const speed = Math.hypot(player.vx, player.vy);
     const at = (back: number) => {
       const spot = project(player.x - Math.cos(player.angle) * back, player.y - Math.sin(player.angle) * back, player.z + 14);
@@ -339,8 +368,8 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private react(event: WorldEvent): void {
-    const camera = this.cameras.main;
-    const spot = project(event.x, event.y, this.world.player.z + 25);
+    const { camera } = this.views[this.world.humans.indexOf(event.car)]!;
+    const spot = project(event.x, event.y, event.car.z + 25);
     switch (event.type) {
       case 'beep':
       case 'go':
@@ -348,11 +377,11 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'jump':
         sound.jump();
-        this.popText(spot.x, spot.y, 'Hop!', '#ffffff');
+        this.popText(event.car, spot.x, spot.y, 'Hop!', '#ffffff');
         break;
       case 'hot':
         sound.beep();
-        (this.scene.get('hud') as HudScene).warnAboutHeat();
+        if (!this.duel) (this.scene.get('hud') as HudScene).warnAboutHeat();
         break;
       case 'overheat':
         sound.lose();
@@ -369,49 +398,84 @@ export class RaceScene extends Phaser.Scene {
         camera.shake(200, Math.min(0.015, event.power / 40000));
         break;
       case 'item':
-        this.reactToItem(event.item);
+        this.reactToItem(event.car, event.item);
         break;
       case 'end':
-        this.finish(event.ending);
+        if (this.duel) this.finishDuel(event.car, event.ending);
+        else this.finish(event.ending);
         break;
     }
   }
 
-  private reactToItem(item: Item): void {
+  private reactToItem(car: Car, item: Item): void {
     const { kind } = item;
-    const { x, y } = project(item.x, item.y, this.world.player.z + 40);
+    const { x, y } = project(item.x, item.y, car.z + 40);
     if (kind === 'coin') {
       sound.coin();
-      this.popText(x, y, '+1', '#ffd166');
+      this.popText(car, x, y, '+1', '#ffd166');
     } else if (kind === 'fuel' || kind === 'repair') {
       sound.pickup();
-      this.popText(x, y, kind === 'fuel' ? 'Paliwo!' : 'Naprawione!', '#a8ffb0');
+      this.popText(car, x, y, kind === 'fuel' ? 'Paliwo!' : 'Naprawione!', '#a8ffb0');
     } else if (kind === 'oil') {
       sound.slip();
     } else {
       sound.bump();
       buzz(50);
-      this.cameras.main.shake(150, 0.006);
+      this.views[this.world.humans.indexOf(car)]!.camera.shake(150, 0.006);
       if (kind === 'cone') this.sparks.emitParticleAt(x, y, 8);
     }
   }
 
-  private popText(x: number, y: number, text: string, color: string): void {
+  /** Napis nad autem widzi tylko jego kierowca. */
+  private popText(car: Car, x: number, y: number, text: string, color: string): void {
     const label = addText(this, x, y, text, 64, { color, stroke: '#10183a', strokeThickness: 12 }).setDepth(DEPTH.text);
+    const flipped = car === this.world.humans[1];
+    label.setRotation(flipped ? Math.PI : 0);
+    for (const view of this.views) if (view.car !== car) view.camera.ignore(label);
     this.tweens.add({
       targets: label,
-      y: y - 140,
+      y: y + (flipped ? 140 : -140),
       alpha: { from: 1, to: 0, ease: 'Quad.easeIn' },
       duration: 900,
       onComplete: () => label.destroy(),
     });
   }
 
+  private finishDuel(car: Car, ending: RaceResult['ending']): void {
+    if (ending === 'finish') sound.win();
+    else sound.lose();
+    if (ending === 'crash') this.explode(car);
+    if (!this.world.over) return;
+    sound.stopEngine();
+    const { humans, time } = this.world;
+    // Monety z wyścigu trafiają do wspólnej kasy.
+    const coins = humans.reduce((sum, human) => sum + human.coins + this.prize(human), 0);
+    progress.coins += coins;
+    save();
+    this.time.delayedCall(1300, () => {
+      this.result = { ending, place: this.world.place(car), time, coins, record: false, best: undefined, firstGhost: false };
+      this.scene.get('duelhud').scene.restart();
+    });
+  }
+
+  private prize(car: Car): number {
+    return car.ending === 'finish' ? Math.round([30, 20, 12, 6][this.world.place(car) - 1]! * this.world.level.reward) : 0;
+  }
+
+  private explode(car: Car): void {
+    const spot = project(car.x, car.y, car.z + 20);
+    this.sparks.emitParticleAt(spot.x, spot.y, 60);
+    this.puffs.setParticleTint(0x333333);
+    this.puffs.emitParticleAt(spot.x, spot.y, 25);
+  }
+
   private finish(ending: RaceResult['ending']): void {
-    const { player, place, level, coins, time } = this.world;
+    const { player, time } = this.world;
+    const { coins } = player;
+    const place = this.world.place(player);
     sound.stopEngine();
     const finished = ending === 'finish';
-    const prize = finished ? Math.round([30, 20, 12, 6][place - 1]! * level.reward) : 0;
+    const prize = this.prize(player);
     const best = progress.best[recordKey()];
     const record = finished && (best === undefined || time < best);
     if (record) progress.best[recordKey()] = time;
@@ -424,12 +488,7 @@ export class RaceScene extends Phaser.Scene {
 
     if (finished && place === 1) sound.win();
     else sound.lose();
-    if (ending === 'crash') {
-      const spot = project(player.x, player.y, player.z + 20);
-      this.sparks.emitParticleAt(spot.x, spot.y, 60);
-      this.puffs.setParticleTint(0x333333);
-      this.puffs.emitParticleAt(spot.x, spot.y, 25);
-    }
+    if (ending === 'crash') this.explode(player);
     this.time.delayedCall(1300, () => {
       this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best, firstGhost };
       this.scene.get('hud').scene.restart();

@@ -3,18 +3,29 @@ import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
 import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
-import { HOT, LAPS } from '../racing/world';
+import { HOT, LAPS, type Car, type World } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
 
-type Pedal = 'left' | 'right' | 'brake';
+export type Pedal = 'left' | 'right' | 'brake';
+
+/** Co gra ma teraz do powiedzenia kierowcy tego auta. */
+export function carMessage(world: World, car: Car): string {
+  if (car.ending === 'finish') return 'Meta!';
+  if (car.ending === 'crash') return 'Auto zepsute!';
+  if (car.ending === 'fuel' || car.fuel <= 0) return 'Brak paliwa!';
+  if (world.isWrongWay(car)) return 'Zawróć!';
+  if (car.lostSince !== null) return 'Wróć na drogę!';
+  if (car.overheated) return 'Silnik przegrzany!';
+  return '';
+}
 
 /** Liczniki, przyciski do jazdy, pauza i wynik wyścigu. */
 export class HudScene extends Phaser.Scene {
-  private race!: RaceScene;
+  protected race!: RaceScene;
   private pedals: { pedal: Pedal; area: Phaser.Geom.Rectangle; image: Phaser.GameObjects.Container }[] = [];
-  private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
+  protected keys: Record<string, Phaser.Input.Keyboard.Key> = {};
   private place!: Phaser.GameObjects.Text;
   private lap!: Phaser.GameObjects.Text;
   private coins!: Phaser.GameObjects.Text;
@@ -23,17 +34,17 @@ export class HudScene extends Phaser.Scene {
   private bars!: Phaser.GameObjects.Graphics;
   private map!: Phaser.GameObjects.Graphics;
   private mapSpot = { x: 0, y: 0, scale: 1 };
-  private top = 0;
+  protected top = 0;
   private goUntil = 0;
   private hotUntil = 0;
   private shownLap = 1;
   private lastLapUntil = 0;
   /** Odliczanie po pauzie. Zero oznacza, że nic nie odlicza. */
-  private resumeIn = 0;
+  protected resumeIn = 0;
   private help: Phaser.GameObjects.Container | null = null;
 
-  constructor() {
-    super('hud');
+  constructor(key = 'hud') {
+    super(key);
   }
 
   init(data: { resumeIn?: number }): void {
@@ -44,7 +55,7 @@ export class HudScene extends Phaser.Scene {
     this.race = this.scene.get('race') as RaceScene;
     this.pedals = [];
     this.hotUntil = 0;
-    this.shownLap = this.race.world.lap;
+    this.shownLap = this.race.world.lap(this.race.world.player);
     this.lastLapUntil = 0;
     this.help = null;
     this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
@@ -59,12 +70,10 @@ export class HudScene extends Phaser.Scene {
     }
     this.addPedals(area.bottom);
     if (this.scene.isPaused('race') && !this.resumeIn) this.addPauseMenu();
-    else addButton(this, this.scale.width - 100, this.top + 345, 150, 'II', () => this.pause(), { height: 110, fontSize: 60 });
+    else this.addPauseButton();
 
     if (this.resumeIn) this.time.addEvent({ delay: 600, repeat: this.resumeIn - 1, callback: () => this.countResume() });
-    // Przy pierwszych wyścigach podpowiadamy, co jest czym.
-    const { height } = this.scale;
-    if (this.race.world.time < 0 && Object.keys(progress.best).length === 0 && !this.scene.isPaused('race')) this.help = this.addHelp(height - area.bottom - 730);
+    this.addFirstHelp(area.bottom);
 
     // Po wyjściu z gry wyścig czeka na gracza.
     const hidden = () => this.pause();
@@ -72,13 +81,23 @@ export class HudScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off(Phaser.Core.Events.HIDDEN, hidden));
   }
 
+  protected addPauseButton(): void {
+    addButton(this, this.scale.width - 100, this.top + 345, 150, 'II', () => this.pause(), { height: 110, fontSize: 60 });
+  }
+
+  /** Przy pierwszych wyścigach podpowiadamy, co jest czym. */
+  protected addFirstHelp(bottom: number): void {
+    const isFirst = Object.keys(progress.best).length === 0;
+    if (this.race.world.time < 0 && isFirst && !this.scene.isPaused('race')) this.help = this.addHelp(this.scale.height - bottom - 730);
+  }
+
   override update(): void {
     const { world } = this.race;
     this.readControls();
 
-    this.place.setText(t('{place}. miejsce', { place: world.place }));
-    this.lap.setText(t('Okrążenie {lap}/{all}', { lap: world.lap, all: LAPS }));
-    this.coins.setText(String(world.coins));
+    this.place.setText(t('{place}. miejsce', { place: world.place(world.player) }));
+    this.lap.setText(t('Okrążenie {lap}/{all}', { lap: world.lap(world.player), all: LAPS }));
+    this.coins.setText(String(world.player.coins));
     this.speed.setText(String(shownSpeed(Math.hypot(world.player.vx, world.player.vy))));
     this.drawBars();
     this.drawMap();
@@ -129,7 +148,7 @@ export class HudScene extends Phaser.Scene {
     return box;
   }
 
-  private addGauges(): void {
+  protected addGauges(): void {
     const { width } = this.scale;
     this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top, 600, 342, 36);
     this.place = addText(this, 50, this.top + 46, '', 60, { color: COLORS.title }).setOrigin(0, 0.5);
@@ -206,11 +225,13 @@ export class HudScene extends Phaser.Scene {
 
   private showMessage(): void {
     const { world } = this.race;
-    const { time, ending, player, wrongWay } = world;
+    const { time, player } = world;
+    const { ending } = player;
+    const lap = world.lap(player);
     if (time < 0) this.goUntil = 0.9;
-    if (world.lap > this.shownLap) {
-      this.shownLap = world.lap;
-      if (world.lap === LAPS && !ending) {
+    if (lap > this.shownLap) {
+      this.shownLap = lap;
+      if (lap === LAPS && !ending) {
         this.lastLapUntil = time + 1.8;
         sound.pickup();
       }
@@ -218,36 +239,19 @@ export class HudScene extends Phaser.Scene {
     let text = '';
     if (this.resumeIn) text = String(this.resumeIn);
     else if (time < 0) text = String(Math.ceil(-time));
-    else if (ending === 'finish') text = 'Meta!';
-    else if (ending === 'fuel') text = 'Brak paliwa!';
-    else if (ending === 'crash') text = 'Auto zepsute!';
     else if (time < this.goUntil) text = 'START!';
-    else if (wrongWay) text = 'Zawróć!';
-    else if (player.fuel <= 0) text = 'Brak paliwa!';
-    else if (player.lostSince !== null) text = 'Wróć na drogę!';
-    else if (player.overheated) text = 'Silnik przegrzany!';
+    else if (carMessage(world, player)) text = carMessage(world, player);
     else if (time < this.hotUntil) text = 'Gorący silnik!\nPrzyhamuj';
     else if (time < this.lastLapUntil) text = 'Ostatnie\nokrążenie!';
     this.message.setText(t(text));
     this.message.setFontSize(text.length > 10 ? 105 : text.length === 1 ? 300 : 150);
   }
 
-  private addPedals(bottom: number): void {
+  protected addPedals(bottom: number): void {
     const { width, height } = this.scale;
     const y = height - bottom - 330;
     const add = (pedal: Pedal, x: number, w: number, color: number) => {
-      const back = this.add
-        .graphics()
-        .fillStyle(color, 0.8)
-        .fillRoundedRect(-w / 2, -140, w, 280, 44)
-        .lineStyle(6, 0xffffff, 0.8)
-        .strokeRoundedRect(-w / 2, -140, w, 280, 44);
-      const side = pedal === 'left' ? -1 : 1;
-      const label =
-        pedal === 'brake'
-          ? addText(this, 0, 4, 'STOP', 66)
-          : this.add.triangle(0, 0, side * 58, 0, side * -42, -68, side * -42, 68, 0xffffff).setOrigin(0);
-      const image = this.add.container(x + w / 2, y + 140, [back, label]);
+      const image = this.addPedal(pedal, x + w / 2, y + 140, w, 280, color);
       // Pole dotyku jest większe niż przycisk, żeby łatwo było trafić kciukiem.
       this.pedals.push({ pedal, image, area: new Phaser.Geom.Rectangle(x - 8, y - 60, w + 16, height - y + 60) });
     };
@@ -257,7 +261,22 @@ export class HudScene extends Phaser.Scene {
     add('right', width - 368, 340, COLORS.button);
   }
 
-  private readControls(): void {
+  protected addPedal(pedal: Pedal, x: number, y: number, w: number, h: number, color: number): Phaser.GameObjects.Container {
+    const back = this.add
+      .graphics()
+      .fillStyle(color, 0.8)
+      .fillRoundedRect(-w / 2, -h / 2, w, h, 44)
+      .lineStyle(6, 0xffffff, 0.8)
+      .strokeRoundedRect(-w / 2, -h / 2, w, h, 44);
+    const side = pedal === 'left' ? -1 : 1;
+    const label =
+      pedal === 'brake'
+        ? addText(this, 0, 4, 'STOP', 66)
+        : this.add.triangle(0, 0, side * 58, 0, side * -42, -68, side * -42, 68, 0xffffff).setOrigin(0);
+    return this.add.container(x, y, [back, label]);
+  }
+
+  protected readControls(): void {
     const { controls } = this.race;
     // Kilka palców naraz; palec można też przesunąć z jednej strzałki na drugą.
     const fingers = this.input.manager.pointers.filter((pointer) => pointer.isDown);
@@ -275,14 +294,14 @@ export class HudScene extends Phaser.Scene {
     controls.gas = !controls.brake;
   }
 
-  private pause(): void {
-    if (this.race.result || this.race.world.ending || (this.scene.isPaused('race') && !this.resumeIn)) return;
+  protected pause(): void {
+    if (this.race.result || this.race.world.over || (this.scene.isPaused('race') && !this.resumeIn)) return;
     this.scene.pause('race');
     sound.stopEngine();
     this.scene.restart();
   }
 
-  private addPanel(title: string, panelHeight: number): { x: number; top: number } {
+  protected addPanel(title: string, panelHeight: number): { x: number; top: number } {
     const { width, height } = this.scale;
     const x = width / 2;
     const top = (height - panelHeight) / 2;
@@ -308,11 +327,11 @@ export class HudScene extends Phaser.Scene {
     addButton(this, x, top + 300, 760, 'Jedź dalej', () => this.resume(), { height: 160, fontSize: 76, primary: true });
     addButton(this, x, top + 480, 760, progress.muted ? 'Włącz dźwięk' : 'Wycisz dźwięk', toggleSound);
     addButton(this, x, top + 630, 760, 'Od nowa', () => this.race.scene.restart());
-    addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
+    addButton(this, x, top + 780, 760, progress.mode === 'duel' ? 'Zmień auta' : 'Garaż', () => this.race.scene.start(progress.mode === 'duel' ? 'duel' : 'garage'));
     this.addHelp(top + 910);
   }
 
-  private addResult({ ending, place, time, coins, record, best, firstGhost }: RaceResult): void {
+  protected addResult({ ending, place, time, coins, record, best, firstGhost }: RaceResult): void {
     const finished = ending === 'finish';
     const next = finished && progress.mode === 'single';
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : t('{place}. miejsce!', { place });
@@ -343,7 +362,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   /** Konfetti za pierwsze miejsce. */
-  private addConfetti(): void {
+  protected addConfetti(): void {
     const { width } = this.scale;
     this.add.particles(0, 0, '__WHITE', {
       x: { min: 0, max: width }, y: -30, lifespan: 4500, frequency: 45, duration: 5000,

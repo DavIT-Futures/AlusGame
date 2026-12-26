@@ -5,7 +5,7 @@ import { TRACKS } from '../racing/track';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
 
-/** Wybór trybu: jeden wyścig albo mistrzostwa. */
+/** Wybór trybu: jeden wyścig, mistrzostwa, gra we dwóch albo edytor. */
 export class ModeScene extends Phaser.Scene {
   constructor() {
     super('mode');
@@ -17,28 +17,30 @@ export class ModeScene extends Phaser.Scene {
     const top = safeArea(this).top + 85;
     addBackground(this);
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
-    addText(this, x, height * 0.22, 'Wyścigi', 150, { color: COLORS.title });
+    addText(this, x, height * 0.17, 'Wyścigi', 150, { color: COLORS.title });
 
-    const start = (mode: 'single' | 'cup', scene: string) => () => {
+    const start = (mode: 'single' | 'cup' | 'duel', scene: string) => () => {
       progress.mode = mode;
       save();
       this.scene.start(scene);
     };
-    const big = { height: 230, fontSize: 96, primary: true };
-    addButton(this, x, height * 0.38, 860, 'Jeden wyścig', start('single', 'garage'), big);
-    addText(this, x, height * 0.38 + 165, 'Wybierz dowolną trasę', 50);
-    addButton(this, x, height * 0.58, 860, 'Mistrzostwa', start('cup', 'cup'), big);
+    const big = { height: 190, fontSize: 88, primary: true };
+    addButton(this, x, height * 0.31, 860, 'Jeden wyścig', start('single', 'garage'), big);
+    addText(this, x, height * 0.31 + 140, 'Wybierz dowolną trasę', 50);
+    addButton(this, x, height * 0.49, 860, 'Mistrzostwa', start('cup', 'cup'), big);
     const { cup } = progress;
     const going = cup && !isCupOver(cup);
     addText(
       this,
       x,
-      height * 0.58 + 165,
+      height * 0.49 + 140,
       going ? t('Jedziesz dalej: wyścig {race} z {all}', { race: cup.race + 1, all: TRACKS.length }) : t('{all} wyścigów, od łatwych do trudnych', { all: TRACKS.length }),
       50,
     );
-    addButton(this, x, height * 0.78, 860, 'Edytor tras', () => this.scene.start('editor'), { height: 190, fontSize: 84 });
-    addText(this, x, height * 0.78 + 145, 'Narysuj własną trasę', 50);
+    addButton(this, x, height * 0.67, 860, 'Gra we dwóch', start('duel', 'duel'), big);
+    addText(this, x, height * 0.67 + 140, 'Na jednym telefonie, ekran na pół', 50);
+    addButton(this, x, height * 0.85, 860, 'Edytor tras', () => this.scene.start('editor'), { height: 160, fontSize: 76 });
+    addText(this, x, height * 0.85 + 125, 'Narysuj własną trasę', 50);
     restartOnResize(this);
   }
 }

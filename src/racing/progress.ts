@@ -3,7 +3,7 @@ import { forgetGhosts } from './ghost';
 import { LEVELS, type Level } from './levels';
 import { customSpec, SLOTS, type CustomTrack } from './customTracks';
 import { TRACKS, type TrackSpec } from './track';
-import { tuned, type Tuning } from './tuning';
+import { PAINTS, tuned, type Tuning } from './tuning';
 
 /** Ustawienia z ekranu opcji. */
 export interface Settings {
@@ -27,7 +27,10 @@ interface Progress extends Settings {
   /** Najlepszy czas w sekundach dla pary „tor/poziom”. */
   best: Record<string, number>;
   muted: boolean;
-  mode: 'single' | 'cup';
+  /** Jeden wyścig, mistrzostwa albo gra we dwóch na jednym telefonie. */
+  mode: 'single' | 'cup' | 'duel';
+  /** Auto drugiego gracza. */
+  secondCar: string;
   cup: Cup | null;
   /** Kupione ulepszenia i wybrane kolory, osobno dla każdego auta. */
   tuning: Record<string, Tuning>;
@@ -54,7 +57,7 @@ const KEY = 'alusgame.wyscigi';
 function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
-    mode: 'single', cup: null, tuning: {}, paint: {}, planes: 0, custom: [],
+    mode: 'single', secondCar: CARS[1]!.id, cup: null, tuning: {}, paint: {}, planes: 0, custom: [],
     language: 'pl', units: 'kmh', tempo: 'normal', vibration: true, ghost: true,
   };
   try {
@@ -87,6 +90,16 @@ export const chosenModel = () => {
   return isOwned(car) ? car : CARS[0]!;
 };
 export const chosenCar = () => myCar(chosenModel());
+export const secondModel = () => {
+  const car = find(CARS, progress.secondCar);
+  return isOwned(car) ? car : CARS[1]!;
+};
+/** Auto drugiego gracza. Gdy obaj wybrali to samo, dostaje inny kolor, żeby się nie pomylić. */
+export function secondCar(): CarSpec {
+  const car = myCar(secondModel());
+  if (secondModel() !== chosenModel()) return car;
+  return { ...car, color: PAINTS.find((paint) => paint !== car.color)! };
+}
 const activeCup = () => (progress.mode === 'cup' ? progress.cup : null);
 export const chosenLevel = () => find(LEVELS, activeCup()?.level ?? progress.level);
 export const chosenTrack = () => {

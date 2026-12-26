@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { progress } from './racing/progress';
+import type { RaceScene } from './scenes/RaceScene';
 import type { HudScene } from './scenes/HudScene';
 
 /** Dokąd prowadzi cofanie z każdego ekranu. Na ekranie tytułowym cofnięcie zamyka grę. */
@@ -9,9 +10,10 @@ const PARENT: Record<string, () => string> = {
   credits: () => 'title',
   editor: () => 'mode',
   cup: () => 'mode',
+  duel: () => 'mode',
   garage: () => (progress.mode === 'cup' ? 'cup' : 'mode'),
   tuning: () => 'garage',
-  tracks: () => 'garage',
+  tracks: () => (progress.mode === 'duel' ? 'duel' : 'garage'),
 };
 
 /**
@@ -28,13 +30,13 @@ export function handleBack(game: Phaser.Game): void {
     history.pushState(null, '');
   };
   const goBack = () => {
-    if (current === 'race') (game.scene.getScene('hud') as HudScene).back();
+    if (current === 'race') (game.scene.getScene((game.scene.getScene('race') as RaceScene).duel ? 'duelhud' : 'hud') as HudScene).back();
     else if (PARENT[current]) game.scene.getScene(current).scene.start(PARENT[current]!());
   };
 
   for (const scene of game.scene.scenes) {
     const { key } = scene.sys.settings;
-    if (key === 'hud') continue;
+    if (key === 'hud' || key === 'duelhud') continue;
     scene.events.on(Phaser.Scenes.Events.CREATE, () => {
       current = key;
       guard();

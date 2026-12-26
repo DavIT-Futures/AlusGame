@@ -30,6 +30,7 @@ npm run dev
 - `src/racing/levels.ts`: poziomy trudności.
 - `src/racing/track.ts`: trasy. Nowa trasa to lista punktów albo zakrętów z promieniem.
 - `src/racing/customTracks.ts` i `src/scenes/EditorScene.ts`: trasy rysowane w edytorze.
+- `src/scenes/DuelScene.ts` i `src/scenes/DuelHudScene.ts`: gra we dwóch na podzielonym ekranie.
 - `src/racing/ghost.ts`: duch, czyli zapis najlepszego przejazdu.
 - `src/racing/themes.ts`: krajobrazy i ciążenie.
 - `src/racing/surfaces.ts`: nawierzchnie i to, jak zmieniają jazdę.

@@ -66,6 +66,13 @@ export function onTap(target: Phaser.GameObjects.Container, onPress: () => void)
   });
 }
 
+/** Okrągła strzałka do przeglądania aut i tras. */
+export function addArrow(scene: Phaser.Scene, x: number, y: number, step: number, onPress: () => void): void {
+  const back = scene.add.circle(0, 0, 78, COLORS.button).setStrokeStyle(6, COLORS.buttonBorder);
+  const arrow = scene.add.triangle(0, 0, step * 34, 0, step * -24, -40, step * -24, 40, 0xffffff).setOrigin(0);
+  onTap(scene.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive(), onPress);
+}
+
 /** Miejsce zajęte przez pasek stanu, wycięcie na aparat i pasek nawigacji, w jednostkach gry. */
 export function safeArea(scene: Phaser.Scene): { top: number; bottom: number } {
   const probe = document.createElement('div');

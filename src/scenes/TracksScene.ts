@@ -18,8 +18,9 @@ export class TracksScene extends Phaser.Scene {
     const area = safeArea(this);
     addBackground(this);
     const x = width / 2;
+    const back = progress.mode === 'duel' ? 'duel' : 'garage';
     const top = area.top + 85;
-    addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('garage'), { height: 110 });
+    addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start(back), { height: 110 });
     addText(this, x + 40, top + 5, 'Wybierz trasę', 88, { color: COLORS.title });
 
     // Ostatni rząd to trasy z edytora.
@@ -37,7 +38,7 @@ export class TracksScene extends Phaser.Scene {
       const card = addTrackCard(this, cardX, y, 240, spec, spec === chosenTrack(), () => {
         progress.track = spec.id;
         save();
-        this.scene.start('garage');
+        this.scene.start(back);
       });
       card.each((part: Phaser.GameObjects.Graphics | Phaser.GameObjects.Text) => part.setScale(part.scaleX * scale, scale).setY(part.y * scale));
     });

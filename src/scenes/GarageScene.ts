@@ -8,7 +8,7 @@ import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, formatTime, onTap, restartOnResize, safeArea } from '../ui';
+import { addArrow, addBackground, addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
 
 /** Garaż: wybór auta, poziomu trudności i toru. */
 export class GarageScene extends Phaser.Scene {
@@ -78,8 +78,8 @@ export class GarageScene extends Phaser.Scene {
       const next = inGroup[(inGroup.indexOf(model) + step + inGroup.length) % inGroup.length]!;
       this.showCar(CARS.indexOf(next));
     };
-    this.addArrow(x - 420, top + 300, -1, change(-1));
-    this.addArrow(x + 420, top + 300, 1, change(1));
+    addArrow(this, x - 420, top + 300, -1, change(-1));
+    addArrow(this, x + 420, top + 300, 1, change(1));
     addText(this, x, top + 545, t('{name} ({number} z {all})', { name: t(model.name), number: inGroup.indexOf(model) + 1, all: inGroup.length }), 64);
 
     const stats: [string, number][] = [
@@ -115,13 +115,6 @@ export class GarageScene extends Phaser.Scene {
     this.redraw();
   }
 
-  private addArrow(x: number, y: number, step: number, onPress: () => void): void {
-    const back = this.add.circle(0, 0, 78, COLORS.button).setStrokeStyle(6, COLORS.buttonBorder);
-    const arrow = this.add.triangle(0, 0, step * 34, 0, step * -24, -40, step * -24, 40, 0xffffff).setOrigin(0);
-    const button = this.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive();
-    onTap(button, onPress);
-  }
-
   private addLevels(x: number, top: number): void {
     if (progress.mode === 'cup' && progress.cup) {
       const { race, points } = progress.cup;
@@ -149,8 +142,8 @@ export class GarageScene extends Phaser.Scene {
       this.redraw();
     };
     if (single) {
-      this.addArrow(x - 400, top + 160, -1, change(-1));
-      this.addArrow(x + 400, top + 160, 1, change(1));
+      addArrow(this, x - 400, top + 160, -1, change(-1));
+      addArrow(this, x + 400, top + 160, 1, change(1));
     }
     const record = progress.best[recordKey()];
     const number = TRACKS.indexOf(spec) + 1;
