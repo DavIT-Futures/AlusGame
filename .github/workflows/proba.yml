@@ -1,0 +1,42 @@
+name: Próba serwerów MQTT
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/proba.yml]
+
+permissions: {}
+
+jobs:
+  proba:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: |
+          npm init -y > /dev/null && npm i mqtt@5 > /dev/null
+          cat > a.cjs <<'JS'
+          const mqtt = require('mqtt');
+          const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+          async function check(url) {
+            const start = Date.now();
+            const topic = 'alusgame-proba/' + Math.random().toString(36).slice(2);
+            const open = () => mqtt.connectAsync(url, { connectTimeout: 8000, reconnectPeriod: 0 }, false);
+            try {
+              const [a, b] = await Promise.race([Promise.all([open(), open()]), wait(12000).then(() => { throw new Error('brak odpowiedzi'); })]);
+              const joined = Date.now() - start;
+              const times = [];
+              let order = true, last = -1;
+              b.on('message', (t, m) => { const [i, at] = m.toString().split(' '); times.push(performance.now() - at); order &&= +i > last; last = +i; });
+              await b.subscribeAsync(topic);
+              for (let i = 0; i < 450; i++) { a.publish(topic, i + ' ' + performance.now() + ' '.repeat(300)); await wait(66); }
+              await wait(1500);
+              times.sort((x, y) => x - y);
+              console.log('WYNIK', url, 'start', joined, 'ms, doszlo', times.length, '/450, zwykle', times[times.length >> 1] | 0, 'p95', times[times.length * 0.95 | 0] | 0, 'max', times.at(-1) | 0, 'kolejnosc', order);
+              a.end(true); b.end(true);
+            } catch (error) { console.log('WYNIK', url, 'BLAD', error.message); }
+          }
+          Promise.all(['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'].map(check)).then(() => process.exit());
+          JS
+          node a.cjs
