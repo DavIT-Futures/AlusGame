@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { CAR_GROUPS, CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { allTracks, buy, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
+import { buy, changeTrack, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
 import { addTurntable } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
@@ -145,9 +145,7 @@ export class GarageScene extends Phaser.Scene {
     const single = progress.mode === 'single';
     addTrackCard(this, x, top + 160, 460, spec, true, () => single && this.scene.start('tracks'));
     const change = (step: number) => () => {
-      const tracks = allTracks();
-      progress.track = tracks[(tracks.indexOf(spec) + step + tracks.length) % tracks.length]!.id;
-      save();
+      changeTrack(step);
       this.redraw();
     };
     if (single) {

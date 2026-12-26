@@ -1,5 +1,6 @@
 import '@fontsource/baloo-2/700.css';
 import * as Phaser from 'phaser';
+import { handleBack } from './back';
 import { CreditsScene } from './scenes/CreditsScene';
 import { CupScene } from './scenes/CupScene';
 import { EditorScene } from './scenes/EditorScene';
@@ -25,6 +26,7 @@ function start(): void {
     input: { activePointers: 4 },
     scene: [TitleScene, CreditsScene, OptionsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, EditorScene, RaceScene, HudScene],
   });
+  game.events.once(Phaser.Core.Events.READY, () => handleBack(game));
   watchForUpdates((update) => game.registry.set('update', update));
 }
 

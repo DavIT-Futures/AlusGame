@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
-import { sound } from '../racing/sound';
+import { buzz, sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
 import { heightAt } from '../racing/features';
 import { project, TILT } from '../racing/iso';
@@ -32,6 +32,8 @@ export interface RaceResult {
   time: number;
   coins: number;
   record: boolean;
+  /** Najlepszy czas na tej trasie. */
+  best: number | undefined;
 }
 
 interface CarImage {
@@ -43,6 +45,29 @@ interface CarImage {
   /** Wysokość z poprzedniej klatki i różnica, którą auto łagodnie nadrabia po wjechaniu na próg. */
   z: number;
   jolt: number;
+}
+
+/** Ekran nie gaśnie w czasie wyścigu, nawet gdy gracz długo jedzie prosto. Zwraca funkcję, która to kończy. */
+function keepScreenOn(): () => void {
+  let lock: WakeLockSentinel | undefined;
+  let over = false;
+  const ask = async () => {
+    if (document.hidden || over) return;
+    try {
+      lock = await navigator.wakeLock?.request('screen');
+      if (over) void lock?.release();
+    } catch {
+      // Telefon może odmówić, na przykład przy słabej baterii.
+    }
+  };
+  // Po wyjściu z gry blokada znika sama, więc po powrocie prosimy o nową.
+  document.addEventListener('visibilitychange', ask);
+  void ask();
+  return () => {
+    over = true;
+    document.removeEventListener('visibilitychange', ask);
+    void lock?.release();
+  };
 }
 
 /** Rysuje wyścig. Zasady jazdy są w racing/world.ts, a liczniki i przyciski w HudScene. */
@@ -94,7 +119,9 @@ export class RaceScene extends Phaser.Scene {
 
     this.show(0);
     this.scene.launch('hud');
+    const letScreenSleep = keepScreenOn();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      letScreenSleep();
       sound.stopEngine();
       this.scene.stop('hud');
     });
@@ -299,10 +326,12 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'land':
         sound.bump();
+        buzz(25);
         camera.shake(120, 0.004);
         break;
       case 'hit':
         sound.crash(event.power);
+        buzz(Math.min(120, 30 + event.power / 8));
         this.sparks.emitParticleAt(spot.x, spot.y, 8 + Math.round(event.power / 40));
         camera.shake(200, Math.min(0.015, event.power / 40000));
         break;
@@ -328,6 +357,7 @@ export class RaceScene extends Phaser.Scene {
       sound.slip();
     } else {
       sound.bump();
+      buzz(50);
       this.cameras.main.shake(150, 0.006);
       if (kind === 'cone') this.sparks.emitParticleAt(x, y, 8);
     }
@@ -366,7 +396,7 @@ export class RaceScene extends Phaser.Scene {
       this.puffs.emitParticleAt(spot.x, spot.y, 25);
     }
     this.time.delayedCall(1300, () => {
-      this.result = { ending, place, time, coins: prize + coins, record };
+      this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best };
       this.scene.get('hud').scene.restart();
     });
   }

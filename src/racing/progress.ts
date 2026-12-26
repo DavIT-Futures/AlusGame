@@ -9,6 +9,7 @@ export interface Settings {
   language: 'pl' | 'en';
   units: 'kmh' | 'mph';
   tempo: 'slow' | 'normal' | 'fast';
+  vibration: boolean;
 }
 
 /** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
@@ -52,7 +53,7 @@ function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
     mode: 'single', cup: null, tuning: {}, paint: {}, planes: 0, custom: [],
-    language: 'pl', units: 'kmh', tempo: 'normal',
+    language: 'pl', units: 'kmh', tempo: 'normal', vibration: true,
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
@@ -93,6 +94,13 @@ export const chosenTrack = () => {
 /** Trasy z edytora po kolei. Null oznacza miejsce puste albo trasę niedokończoną. */
 export const customTracks = (): (TrackSpec | null)[] => Array.from({ length: SLOTS }, (_, slot) => customSpec(slot, progress.custom[slot]));
 export const allTracks = (): TrackSpec[] => [...TRACKS, ...customTracks().filter((spec) => spec !== null)];
+
+/** Wybiera następną albo poprzednią trasę z listy, w kółko. */
+export function changeTrack(step: number): void {
+  const tracks = allTracks();
+  progress.track = tracks[(tracks.indexOf(tracks.find((track) => track.id === progress.track) ?? tracks[0]!) + step + tracks.length) % tracks.length]!.id;
+  save();
+}
 
 export function forgetRecords(track: string): void {
   for (const key of Object.keys(progress.best)) if (key.startsWith(`${track}/`)) delete progress.best[key];

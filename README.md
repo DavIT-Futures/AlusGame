@@ -23,6 +23,7 @@ npm run dev
 - `src/racing/cars.ts`: lista aut, ich grupy i cechy.
 - `src/racing/carModel.ts`: trójwymiarowe modele aut.
 - `src/racing/faceTree.ts`: kolejność rysowania ścianek auta.
+- `src/back.ts`: przycisk cofania w telefonie.
 - `src/scenes/planes.ts`: mini gra z samolotami na ekranie tytułowym.
 - `src/racing/tuning.ts`: ulepszenia, ich ceny i kolory lakieru.
 - `src/racing/iso.ts`: zamiana miejsca na trasie na punkt na ekranie.

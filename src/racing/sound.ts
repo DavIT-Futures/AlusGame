@@ -48,6 +48,11 @@ function noise(seconds: number, volume: number): void {
   source.start();
 }
 
+/** Krótkie drgnięcie telefonu. */
+export function buzz(milliseconds: number): void {
+  if (progress.vibration) navigator.vibrate?.(milliseconds);
+}
+
 export const sound = {
   beep: () => tone(440, 440, 0.18),
   go: () => tone(880, 880, 0.45),

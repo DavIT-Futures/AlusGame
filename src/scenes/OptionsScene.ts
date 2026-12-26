@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { progress, save, type Settings } from '../racing/progress';
-import { sound } from '../racing/sound';
+import { buzz, sound } from '../racing/sound';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
 
@@ -9,7 +9,7 @@ interface Choice<T> {
   value: T;
 }
 
-/** Język, jednostki prędkości, tempo gry i dźwięk. */
+/** Język, jednostki prędkości, tempo gry, dźwięk i wibracje. */
 export class OptionsScene extends Phaser.Scene {
   constructor() {
     super('options');
@@ -23,8 +23,8 @@ export class OptionsScene extends Phaser.Scene {
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
     addText(this, x, top + 5, 'Opcje', 100, { color: COLORS.title });
 
-    const first = height * 0.2;
-    const gap = Math.min(370, height * 0.18);
+    const first = height * 0.165;
+    const gap = Math.min(340, height * 0.155);
     this.addSetting(first, 'Język', 'language', [{ label: 'Polski', value: 'pl' }, { label: 'English', value: 'en' }]);
     this.addSetting(first + gap, 'Prędkościomierz', 'units', [{ label: 'km/h', value: 'kmh' }, { label: 'mph', value: 'mph' }]);
     this.addSetting(first + gap * 2, 'Tempo gry', 'tempo', [
@@ -34,6 +34,7 @@ export class OptionsScene extends Phaser.Scene {
       sound.toggle();
       sound.beep();
     });
+    this.addSetting(first + gap * 4, 'Wibracje', 'vibration', [{ label: 'Włączone', value: true }, { label: 'Wyłączone', value: false }]);
     restartOnResize(this);
   }
 
@@ -41,6 +42,7 @@ export class OptionsScene extends Phaser.Scene {
     this.addChoices(y, title, progress[key] as Settings[K], choices, (value) => {
       Object.assign(progress, { [key]: value });
       save();
+      if (key === 'vibration') buzz(60);
     });
   }
 

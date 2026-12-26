@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
-import { clock, progress, shownSpeed } from '../racing/progress';
+import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
 import { HOT, LAPS } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
@@ -26,15 +26,27 @@ export class HudScene extends Phaser.Scene {
   private top = 0;
   private goUntil = 0;
   private hotUntil = 0;
+  private shownLap = 1;
+  private lastLapUntil = 0;
+  /** Odliczanie po pauzie. Zero oznacza, że nic nie odlicza. */
+  private resumeIn = 0;
+  private help: Phaser.GameObjects.Container | null = null;
 
   constructor() {
     super('hud');
+  }
+
+  init(data: { resumeIn?: number }): void {
+    this.resumeIn = data.resumeIn ?? 0;
   }
 
   create(): void {
     this.race = this.scene.get('race') as RaceScene;
     this.pedals = [];
     this.hotUntil = 0;
+    this.shownLap = this.race.world.lap;
+    this.lastLapUntil = 0;
+    this.help = null;
     this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
     const area = safeArea(this);
     this.top = area.top + 24;
@@ -46,8 +58,13 @@ export class HudScene extends Phaser.Scene {
       return;
     }
     this.addPedals(area.bottom);
-    if (this.scene.isPaused('race')) this.addPauseMenu();
+    if (this.scene.isPaused('race') && !this.resumeIn) this.addPauseMenu();
     else addButton(this, this.scale.width - 100, this.top + 345, 150, 'II', () => this.pause(), { height: 110, fontSize: 60 });
+
+    if (this.resumeIn) this.time.addEvent({ delay: 600, repeat: this.resumeIn - 1, callback: () => this.countResume() });
+    // Przy pierwszych wyścigach podpowiadamy, co jest czym.
+    const { height } = this.scale;
+    if (this.race.world.time < 0 && Object.keys(progress.best).length === 0 && !this.scene.isPaused('race')) this.help = this.addHelp(height - area.bottom - 730);
 
     // Po wyjściu z gry wyścig czeka na gracza.
     const hidden = () => this.pause();
@@ -66,6 +83,50 @@ export class HudScene extends Phaser.Scene {
     this.drawBars();
     this.drawMap();
     if (!this.race.result) this.showMessage();
+    if (this.help && world.time > 4) {
+      this.help.destroy();
+      this.help = null;
+    }
+  }
+
+  /** Cofnięcie w telefonie albo klawisz Escape. */
+  back(): void {
+    if (this.race.result) this.race.scene.start(progress.mode === 'cup' && this.race.result.ending === 'finish' ? 'cup' : 'garage');
+    else if (this.scene.isPaused('race') && !this.resumeIn) this.resume();
+    else this.pause();
+  }
+
+  private resume(): void {
+    if (this.race.world.time < 0) {
+      // Przed startem i tak trwa odliczanie.
+      this.scene.resume('race');
+      this.scene.restart();
+      return;
+    }
+    // Chwila na ułożenie palców na strzałkach.
+    sound.beep();
+    this.scene.restart({ resumeIn: 3 });
+  }
+
+  private countResume(): void {
+    this.resumeIn--;
+    if (this.resumeIn) sound.beep();
+    else this.scene.resume('race');
+  }
+
+  /** Co oznaczają znaczki na trasie. */
+  private addHelp(top: number): Phaser.GameObjects.Container {
+    const { width } = this.scale;
+    const box = this.add.container(width / 2, top, [
+      this.add.graphics().fillStyle(COLORS.skyTop, 0.85).fillRoundedRect(-510, 0, 1020, 310, 40),
+      addText(this, 0, 55, 'Auto jedzie samo. Skręcaj strzałkami.', 48, { color: COLORS.title }),
+    ]);
+    [['fuel', 'Dolewa paliwa'], ['repair', 'Naprawia auto'], ['coin', 'Na auta i tuning'], ['heat', 'Pilnuj temperatury']].forEach(([icon, text], i) => {
+      const x = i % 2 ? 10 : -480;
+      const y = i < 2 ? 145 : 240;
+      box.add([this.add.image(x + 40, y, `item-${icon}`).setScale(0.68), addText(this, x + 95, y + 3, text!, 42).setOrigin(0, 0.5)]);
+    });
+    return box;
   }
 
   private addGauges(): void {
@@ -142,8 +203,16 @@ export class HudScene extends Phaser.Scene {
     const { world } = this.race;
     const { time, ending, player, wrongWay } = world;
     if (time < 0) this.goUntil = 0.9;
+    if (world.lap > this.shownLap) {
+      this.shownLap = world.lap;
+      if (world.lap === LAPS && !ending) {
+        this.lastLapUntil = time + 1.8;
+        sound.pickup();
+      }
+    }
     let text = '';
-    if (time < 0) text = String(Math.ceil(-time));
+    if (this.resumeIn) text = String(this.resumeIn);
+    else if (time < 0) text = String(Math.ceil(-time));
     else if (ending === 'finish') text = 'Meta!';
     else if (ending === 'fuel') text = 'Brak paliwa!';
     else if (ending === 'crash') text = 'Auto zepsute!';
@@ -153,6 +222,7 @@ export class HudScene extends Phaser.Scene {
     else if (player.lostSince !== null) text = 'Wróć na drogę!';
     else if (player.overheated) text = 'Silnik przegrzany!';
     else if (time < this.hotUntil) text = 'Gorący silnik!\nPrzyhamuj';
+    else if (time < this.lastLapUntil) text = 'Ostatnie\nokrążenie!';
     this.message.setText(t(text));
     this.message.setFontSize(text.length > 10 ? 105 : text.length === 1 ? 300 : 150);
   }
@@ -201,7 +271,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   private pause(): void {
-    if (this.race.result || this.race.world.ending || this.scene.isPaused('race')) return;
+    if (this.race.result || this.race.world.ending || (this.scene.isPaused('race') && !this.resumeIn)) return;
     this.scene.pause('race');
     sound.stopEngine();
     this.scene.restart();
@@ -226,26 +296,25 @@ export class HudScene extends Phaser.Scene {
 
   private addPauseMenu(): void {
     const { x, top } = this.addPanel('Pauza', 880);
-    const resume = () => {
-      this.scene.resume('race');
-      this.scene.restart();
-    };
     const toggleSound = () => {
       sound.toggle();
       this.scene.restart();
     };
-    addButton(this, x, top + 300, 760, 'Jedź dalej', resume, { height: 160, fontSize: 76, primary: true });
+    addButton(this, x, top + 300, 760, 'Jedź dalej', () => this.resume(), { height: 160, fontSize: 76, primary: true });
     addButton(this, x, top + 480, 760, progress.muted ? 'Włącz dźwięk' : 'Wycisz dźwięk', toggleSound);
     addButton(this, x, top + 630, 760, 'Od nowa', () => this.race.scene.restart());
     addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
+    this.addHelp(top + 910);
   }
 
-  private addResult({ ending, place, time, coins, record }: RaceResult): void {
+  private addResult({ ending, place, time, coins, record, best }: RaceResult): void {
     const finished = ending === 'finish';
+    const next = finished && progress.mode === 'single';
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : t('{place}. miejsce!', { place });
-    const { x, top } = this.addPanel(title, 920);
+    const { x, top } = this.addPanel(title, next ? 1070 : 920);
+    if (finished && place === 1) this.addConfetti();
     const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry,\nzanim skończy się paliwo.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
-    const details = finished ? t('Czas: {time}', { time: formatTime(clock(time)) }) + (record ? `\n${t('Nowy rekord!')}` : '') : hint;
+    const details = finished ? t('Czas: {time}', { time: formatTime(clock(time)) }) + `\n${record || best === undefined ? t('Nowy rekord!') : t('Rekord: {time}', { time: formatTime(clock(best)) })}` : hint;
     addText(this, x, top + 275, details, 56);
     this.add.image(x - 60, top + 430, 'item-coin');
     addText(this, x + 5, top + 433, `+${coins}`, 76, { color: COLORS.title }).setOrigin(0, 0.5);
@@ -255,7 +324,25 @@ export class HudScene extends Phaser.Scene {
       addButton(this, x, top + 660, 760, 'Tabela', () => this.race.scene.start('cup'), main);
       return;
     }
-    addButton(this, x, top + 600, 760, 'Jeszcze raz', () => this.race.scene.restart(), main);
-    addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
+    const again = () => this.race.scene.restart();
+    if (next) {
+      const drive = () => {
+        changeTrack(1);
+        again();
+      };
+      addButton(this, x, top + 600, 760, 'Następna trasa', drive, main);
+      addButton(this, x, top + 770, 760, 'Jeszcze raz', again);
+    } else addButton(this, x, top + 600, 760, 'Jeszcze raz', again, main);
+    addButton(this, x, top + (next ? 920 : 780), 760, 'Garaż', () => this.race.scene.start('garage'));
+  }
+
+  /** Konfetti za pierwsze miejsce. */
+  private addConfetti(): void {
+    const { width } = this.scale;
+    this.add.particles(0, 0, '__WHITE', {
+      x: { min: 0, max: width }, y: -30, lifespan: 4500, frequency: 45, duration: 5000,
+      speedX: { min: -90, max: 90 }, speedY: { min: 260, max: 520 }, gravityY: 90,
+      scaleX: { min: 3, max: 6 }, scaleY: { min: 2, max: 4 }, rotate: { start: 0, end: 720 }, tint: COLORS.fireworks,
+    });
   }
 }
