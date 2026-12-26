@@ -2,14 +2,20 @@ import * as Phaser from 'phaser';
 import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save } from '../racing/progress';
 import { sound } from '../racing/sound';
 import { addRoad, CAR_TEXTURE_LENGTH, carTexture, groundTexture, itemTextures } from '../racing/textures';
-import { angleDiff, Track } from '../racing/track';
+import { Track, type Point } from '../racing/track';
 import { seededRandom, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
 
 const CAR_SCALE = 136 / CAR_TEXTURE_LENGTH;
-const ZOOM = 1.15;
-/** Na jakiej wysokości ekranu jest auto gracza. Nad nim musi być miejsce, żeby widzieć drogę. */
-const PLAYER_Y = 0.6;
+const ZOOM = 0.8;
+/** Środek obrazu, trochę wyżej niż środek ekranu, bo na dole są przyciski. */
+const CENTER_Y = 0.46;
+/** Jak daleko kamera wybiega przed auto przy pełnej prędkości, w poziomie i w pionie. */
+const LOOK_AHEAD = { x: 330, y: 480 };
+/** Tyle śladów opon zostaje na torze. Najstarsze znikają. */
+const MAX_SKIDS = 900;
+/** Od takiej prędkości poślizgu w bok opony zostawiają ślad. */
+const SKID_SPEED = 85;
 
 export interface RaceResult {
   ending: 'finish' | 'fuel' | 'crash';
@@ -28,9 +34,11 @@ export class RaceScene extends Phaser.Scene {
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
   private puffs!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private heading = 0;
-  /** Obrót, przy którym obrazek w świecie gry stoi prosto na ekranie. */
-  private upright = 0;
+  private look = { x: 0, y: 0 };
+  private skids: Phaser.GameObjects.Image[] = [];
+  private nextSkid = 0;
+  /** Gdzie ostatnio były tylne koła ślizgającego się auta. */
+  private skidding = new Map<Car, Point[]>();
   private nextPuff = 0;
 
   constructor() {
@@ -45,7 +53,11 @@ export class RaceScene extends Phaser.Scene {
     this.carImages.clear();
     this.itemImages.clear();
     this.nextPuff = 0;
-    this.heading = this.world.player.angle;
+    this.skids = [];
+    this.nextSkid = 0;
+    this.skidding.clear();
+    const { angle } = this.world.player;
+    this.look = { x: Math.cos(angle) * LOOK_AHEAD.x * 0.5, y: Math.sin(angle) * LOOK_AHEAD.y * 0.5 };
 
     this.drawTrack(track);
     this.addItems(track);
@@ -74,6 +86,7 @@ export class RaceScene extends Phaser.Scene {
     for (const event of events) this.react(event);
     if (this.world.racing) sound.engine(Math.hypot(this.world.player.vx, this.world.player.vy));
     this.addSmoke();
+    for (const car of this.world.cars) this.addSkids(car);
     this.show(delta / 1000);
   }
 
@@ -104,31 +117,65 @@ export class RaceScene extends Phaser.Scene {
     const { player, time } = this.world;
     const { width, height } = this.scale;
 
-    // Kamera obraca się razem z autem: „w lewo” na ekranie to zawsze w lewo dla kierowcy.
-    this.heading += angleDiff(this.heading, player.angle) * Math.min(1, seconds * 6);
-    this.upright = this.heading + Math.PI / 2;
+    // Tor zawsze stoi tak samo, a obraca się tylko auto. Kamera wybiega w stronę jazdy, żeby było widać drogę.
+    const ease = Math.min(1, seconds * 2);
+    this.look.x += ((player.vx / player.spec.speed) * LOOK_AHEAD.x - this.look.x) * ease;
+    this.look.y += ((player.vy / player.spec.speed) * LOOK_AHEAD.y - this.look.y) * ease;
     this.cameras.main
-      .setOrigin(0.5, PLAYER_Y)
+      .setOrigin(0.5, CENTER_Y)
       .setZoom(ZOOM)
-      .setRotation(-this.upright)
-      .setScroll(player.x - width / 2, player.y - height * PLAYER_Y);
+      .setScroll(player.x + this.look.x - width / 2, player.y + this.look.y - height * CENTER_Y);
 
     for (const [car, { body, shadow }] of this.carImages) {
       const scale = CAR_SCALE * (1 + car.z / 260);
       const angle = car.angle + Math.PI / 2;
       body.setPosition(car.x, car.y).setRotation(angle).setScale(scale).setDepth(car.z > 0 ? 8 : 5);
-      // Cień odsuwa się od auta w powietrzu. Przesunięcie jest w dół ekranu, niezależnie od obrotu.
+      // Cień odsuwa się od auta w powietrzu.
       const away = 8 + car.z * 1.1;
       shadow
-        .setPosition(car.x - Math.sin(this.upright - 0.6) * away, car.y + Math.cos(this.upright - 0.6) * away)
+        .setPosition(car.x + away * 0.6, car.y + away * 0.8)
         .setRotation(angle)
         .setScale(CAR_SCALE);
     }
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
-      if (item.kind !== 'hole' && item.kind !== 'oil') image.setRotation(this.upright);
       if (item.kind === 'coin') image.scaleX = Math.cos(time * 3 + item.distance);
     }
+  }
+
+  /** Opony rysują ślady przy poślizgu w bok i przy ostrym hamowaniu gracza. */
+  private addSkids(car: Car): void {
+    const cos = Math.cos(car.angle);
+    const sin = Math.sin(car.angle);
+    const forward = car.vx * cos + car.vy * sin;
+    const sideways = Math.abs(car.vy * cos - car.vx * sin);
+    const braking = car === this.world.player && this.controls.brake && forward > 150;
+    if (car.z > 0 || (sideways < SKID_SPEED && !braking)) {
+      this.skidding.delete(car);
+      return;
+    }
+    const wheels = [-24, 24].map((side) => ({ x: car.x - cos * 40 - sin * side, y: car.y - sin * 40 + cos * side }));
+    const last = this.skidding.get(car);
+    if (last) {
+      const moved = Math.hypot(wheels[0]!.x - last[0]!.x, wheels[0]!.y - last[0]!.y);
+      // Zbieramy dłuższe odcinki. Daleki przeskok to powrót na drogę, nie poślizg.
+      if (moved < 14) return;
+      if (moved < 120) wheels.forEach((wheel, i) => this.addSkid(last[i]!, wheel));
+    }
+    this.skidding.set(car, wheels);
+  }
+
+  private addSkid(from: Point, to: Point): void {
+    let skid = this.skids[this.nextSkid];
+    if (!skid) {
+      skid = this.add.image(0, 0, '__WHITE').setTint(0x15151a).setAlpha(0.38).setDepth(1.5);
+      this.skids[this.nextSkid] = skid;
+    }
+    this.nextSkid = (this.nextSkid + 1) % MAX_SKIDS;
+    skid
+      .setPosition((from.x + to.x) / 2, (from.y + to.y) / 2)
+      .setRotation(Math.atan2(to.y - from.y, to.x - from.x))
+      .setDisplaySize(Math.hypot(to.x - from.x, to.y - from.y) + 1, 12);
   }
 
   private addSmoke(): void {
@@ -194,11 +241,10 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private popText(x: number, y: number, text: string, color: string): void {
-    const label = addText(this, x, y, text, 64, { color, stroke: '#10183a', strokeThickness: 12 }).setRotation(this.upright).setDepth(10);
+    const label = addText(this, x, y, text, 64, { color, stroke: '#10183a', strokeThickness: 12 }).setDepth(10);
     this.tweens.add({
       targets: label,
-      x: x + Math.sin(this.upright) * 140,
-      y: y - Math.cos(this.upright) * 140,
+      y: y - 140,
       alpha: { from: 1, to: 0, ease: 'Quad.easeIn' },
       duration: 900,
       onComplete: () => label.destroy(),
