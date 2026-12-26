@@ -3,14 +3,16 @@ import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
 import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
-import { HOT, LAPS, RELOAD, type Car, type Weapon, type World } from '../racing/world';
+import { hasWeapon, HOT, LAPS, RELOAD, type Car, type Weapon, type World } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
 
 export type Pedal = 'left' | 'right' | 'brake';
 
-/** Okrągły przycisk rakiety albo oleju. Cień na nim pokazuje, ile jeszcze trzeba poczekać. */
+const WEAPON_COLORS: Record<Weapon, number> = { rocket: 0xc0392b, oil: 0x7b5cff, cannon: 0xe07b1a, hover: 0x2f8fd6 };
+
+/** Okrągły przycisk broni. Cień na nim pokazuje, ile jeszcze trzeba poczekać. */
 export interface WeaponButton {
   weapon: Weapon;
   area: Phaser.Geom.Circle;
@@ -68,7 +70,7 @@ export class HudScene extends Phaser.Scene {
     this.shownLap = this.race.world.lap(this.race.world.player);
     this.lastLapUntil = 0;
     this.help = null;
-    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,UP,ENTER,A,D,S,W,E') ?? {}) as typeof this.keys;
+    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,UP,ENTER,SPACE,SHIFT,A,D,S,W,E,Q,R') ?? {}) as typeof this.keys;
 
     this.addGauges();
     restartOnResize(this);
@@ -273,14 +275,22 @@ export class HudScene extends Phaser.Scene {
     add('left', 28, 340, COLORS.button);
     add('brake', width / 2 - 130, 260, 0xc0392b);
     add('right', width - 368, 340, COLORS.button);
-    this.weapons = [this.addWeapon('oil', 135, y - 165, 100), this.addWeapon('rocket', width - 135, y - 165, 100)];
+    this.weapons = this.addWeapons(this.race.world.player, 135, y - 165, 100);
   }
 
-  protected addWeapon(weapon: Weapon, x: number, y: number, radius: number): WeaponButton {
-    const back = this.add.graphics().fillStyle(weapon === 'rocket' ? 0xc0392b : 0x7b5cff, 0.8).fillCircle(0, 0, radius).lineStyle(6, 0xffffff, 0.8).strokeCircle(0, 0, radius);
+  /** Rakieta po prawej, olej po lewej, a nad nimi działko i lot, jeśli auto je ma. */
+  protected addWeapons({ spec }: Car, side: number, y: number, radius: number): WeaponButton[] {
+    const right = this.scale.width - side;
+    const above = y - radius * 2 - 30;
+    const places: [Weapon, number, number][] = [['oil', side, y], ['rocket', right, y], ['hover', side, above], ['cannon', right, above]];
+    return places.filter(([weapon]) => hasWeapon(spec, weapon)).map(([weapon, x, top]) => this.addWeapon(weapon, x, top, radius));
+  }
+
+  private addWeapon(weapon: Weapon, x: number, y: number, radius: number): WeaponButton {
+    const back = this.add.graphics().fillStyle(WEAPON_COLORS[weapon], 0.8).fillCircle(0, 0, radius).lineStyle(6, 0xffffff, 0.8).strokeCircle(0, 0, radius);
     const icon = this.add.image(0, 0, `item-${weapon}`).setDisplaySize(radius * 1.45, radius * 1.45);
     const shade = this.add.graphics();
-    return { weapon, area: new Phaser.Geom.Circle(x, y, radius + 25), box: this.add.container(x, y, [back, icon, shade]), shade };
+    return { weapon, area: new Phaser.Geom.Circle(x, y, radius + 15), box: this.add.container(x, y, [back, icon, shade]), shade };
   }
 
   /** Odświeża przyciski broni i zwraca tę, której gracz teraz używa. */
@@ -293,7 +303,7 @@ export class HudScene extends Phaser.Scene {
       if (down && wait === 0) used = weapon;
       box.setScale(down ? 0.93 : 1).setAlpha(wait ? 0.75 : 1);
       shade.clear();
-      if (wait) shade.fillStyle(COLORS.skyTop, 0.75).slice(0, 0, area.radius - 25, -Math.PI / 2, -Math.PI / 2 + wait * Math.PI * 2).fillPath();
+      if (wait) shade.fillStyle(COLORS.skyTop, 0.75).slice(0, 0, area.radius - 15, -Math.PI / 2, -Math.PI / 2 + wait * Math.PI * 2).fillPath();
     }
     return used;
   }
@@ -329,7 +339,7 @@ export class HudScene extends Phaser.Scene {
     controls.steer = Number(right) - Number(left);
     controls.brake = pressed.has('brake') || key('DOWN', 'S');
     controls.gas = !controls.brake;
-    const weaponKeys: Record<Weapon, boolean> = { rocket: key('UP', 'W'), oil: key('ENTER', 'E') };
+    const weaponKeys: Record<Weapon, boolean> = { rocket: key('UP', 'W'), oil: key('ENTER', 'E'), cannon: key('SPACE', 'R'), hover: key('SHIFT', 'Q') };
     controls.weapon = this.readWeapons(this.weapons, this.race.world.player, ({ weapon, area }) => weaponKeys[weapon] || fingers.some(({ x, y }) => area.contains(x, y)));
   }
 

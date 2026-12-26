@@ -77,6 +77,8 @@ export class RaceScene extends Phaser.Scene {
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
   private rocketImages = new Map<Rocket, Phaser.GameObjects.Image>();
   private puffs!: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** Smugi pocisków z działka. */
+  private tracers!: Phaser.GameObjects.Graphics;
   /** Ogień wybuchów. */
   private flames!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -158,6 +160,7 @@ export class RaceScene extends Phaser.Scene {
     this.puffs = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 600, speed: { min: 10, max: 60 }, scale: { start: 0.5, end: 1.5 }, alpha: { start: 0.6, end: 0 } })
       .setDepth(DEPTH.effects);
+    this.tracers = this.add.graphics().setDepth(DEPTH.effects);
     this.flames = this.add
       .particles(0, 0, 'flame', { emitting: false, lifespan: 420, speed: { min: 20, max: 190 }, scale: { start: 0.75, end: 0.1 }, alpha: { start: 0.95, end: 0 }, tint: [0xffd166, 0xff8c2b, 0xff5a3c] })
       .setDepth(DEPTH.effects);
@@ -280,9 +283,20 @@ export class RaceScene extends Phaser.Scene {
     }
     for (const spill of this.world.spills) if (!this.itemImages.has(spill)) this.addItem(this.world.track, spill);
     this.showRockets();
+    this.showShells();
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
       if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
+    }
+  }
+
+  private showShells(): void {
+    this.tracers.clear();
+    for (const { x, y, z, angle, age } of this.world.shells) {
+      const head = project(x, y, z);
+      const length = Math.min(130, age * 2600);
+      const tail = project(x - Math.cos(angle) * length, y - Math.sin(angle) * length, z);
+      this.tracers.lineStyle(13, 0xff9a3d, 0.5).lineBetween(tail.x, tail.y, head.x, head.y).lineStyle(5, 0xfffbe0).lineBetween(tail.x, tail.y, head.x, head.y);
     }
   }
 
@@ -384,7 +398,7 @@ export class RaceScene extends Phaser.Scene {
     const forward = car.vx * cos + car.vy * sin;
     const sideways = Math.abs(car.vy * cos - car.vx * sin);
     const braking = forward > 150 && ((car === this.world.humans[0] && this.controls.brake) || (car === this.world.humans[1] && this.controls2.brake));
-    if (car.flying || (sideways < SKID_SPEED && !braking)) {
+    if (car.flying || car.z - car.ground > 14 || (sideways < SKID_SPEED && !braking)) {
       this.skidding.delete(car);
       return;
     }
@@ -416,10 +430,22 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private addSmoke(): void {
-    const { humans, time, racing } = this.world;
+    const { humans, cars, time, racing } = this.world;
     if (!racing || time < this.nextPuff) return;
     this.nextPuff = time + 0.05;
+    for (const car of cars) if (car.spec.flies && car.z - car.ground > 20) this.addThrust(car);
     for (const car of humans) if (!car.flying) this.addCarSmoke(car);
+  }
+
+  /** Ogień z dysz i podmuch kurzu pod unoszącym się odrzutowcem. */
+  private addThrust(car: Car): void {
+    const { x, y, z, ground, angle } = car;
+    const tail = project(x - Math.cos(angle) * 105, y - Math.sin(angle) * 105, z + 14);
+    this.puffs.setParticleTint(0xff9a3d);
+    this.puffs.emitParticleAt(tail.x, tail.y, 3);
+    const below = project(x, y, ground);
+    this.puffs.setParticleTint(0xffffff);
+    this.puffs.emitParticleAt(below.x + Phaser.Math.Between(-60, 60), below.y + Phaser.Math.Between(-20, 20), 1);
   }
 
   private addCarSmoke(player: Car): void {
@@ -439,6 +465,7 @@ export class RaceScene extends Phaser.Scene {
     }
     const { surface, half } = this.world.track.spec;
     const offRoad = Math.abs(player.offset) > half + 15;
+    if (player.z - player.ground > 14) return;
     if (speed > 300 && !offRoad && surface.dust) {
       this.puffs.setParticleTint(color(surface.dust));
       this.puffs.emitParticleAt(...at(60), 1);
@@ -450,6 +477,20 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private react(event: WorldEvent): void {
+    if (event.type === 'shot' || event.type === 'spark') {
+      const spot = project(event.x, event.y, event.z);
+      const isMine = this.world.humans.includes(event.car) || (event.type === 'spark' && this.world.humans.includes(event.target));
+      if (event.type === 'shot') {
+        this.puffs.setParticleTint(0xffe08a);
+        this.puffs.emitParticleAt(spot.x, spot.y, 1);
+        if (isMine) sound.shot();
+      } else {
+        this.sparks.emitParticleAt(spot.x, spot.y, 6);
+        if (isMine) sound.ricochet();
+        if (this.world.humans.includes(event.target)) buzz(20);
+      }
+      return;
+    }
     if (event.type === 'boom') {
       this.showBoom(event);
       return;
@@ -488,8 +529,10 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'fire':
         if (event.weapon === 'rocket') sound.rocket();
-        else sound.slip();
-        if (this.world.online) room.send({ kind: 'fire', weapon: event.weapon, target: event.target ? this.world.carNumber(event.target) : -1 });
+        else if (event.weapon === 'oil') sound.slip();
+        else if (event.weapon === 'hover') sound.thrust();
+        // Unoszenie widać po wysokości auta, więc nie trzeba o nim mówić.
+        if (this.world.online && event.weapon !== 'hover') room.send({ kind: 'fire', weapon: event.weapon, target: event.target ? this.world.carNumber(event.target) : -1 });
         break;
       case 'end':
         if (this.duel) this.finishDuel(event.car, event.ending);

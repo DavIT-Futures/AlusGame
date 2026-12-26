@@ -29,16 +29,22 @@ const CIRCLE_RADIUS = 35;
 
 export type ItemKind = 'cone' | 'tires' | 'rock' | 'hole' | 'oil' | 'fuel' | 'repair' | 'coin' | 'bush' | 'decor';
 /** To, czego gracz używa przeciwko innym. */
-export type Weapon = 'rocket' | 'oil';
+export type Weapon = 'rocket' | 'oil' | 'cannon' | 'hover';
+/** Tylko latające auto ma działko i umie się unosić. */
+const FOR_FLYERS: ReadonlySet<Weapon> = new Set(['cannon', 'hover']);
+export const hasWeapon = (spec: CarSpec, weapon: Weapon): boolean => !!spec.flies || !FOR_FLYERS.has(weapon);
 /** Co ile sekund broń jest znowu gotowa. */
-export const RELOAD: Record<Weapon, number> = { rocket: 9, oil: 6 };
+export const RELOAD: Record<Weapon, number> = { rocket: 9, oil: 6, cannon: 3.5, hover: 9 };
 /** Na początku wyścigu wszyscy jadą w tłoku, więc broń czeka. */
 const FIRST_SHOT = 3;
 /** Rozlany olej wysycha. */
 const OIL_SECONDS = 20;
-/** Rakieta uszkadza auto, ale nigdy nie psuje go do końca. */
 const ROCKET_DAMAGE = 16;
 const MIN_HEALTH = 8;
+/** Lot odrzutowca: ile sekund trwa, jak wysoko i ile sekund zajmuje lądowanie. */
+const HOVER = { seconds: 4.5, height: 85, landing: 0.6 };
+/** Seria z działka. Pocisk leci prosto, ale działko samo lekko celuje w auto przed sobą. */
+const CANNON = { shells: 12, every: 0.07, speed: 2600, seconds: 0.38, aim: 0.4, hit: 60, slow: 0.95, damage: 1.2 };
 
 export interface Item {
   kind: ItemKind;
@@ -101,10 +107,25 @@ export interface Car {
   finishedAt: number | null;
   lane: number;
   touching: Set<Item>;
+  /** Do tej chwili odrzutowiec się unosi. */
+  hoverUntil: number;
+  /** Ile pocisków zostało w serii z działka i kiedy wyleci następny. */
+  shells: number;
+  nextShell: number;
   /** Czas wyścigu, od którego broń jest gotowa. */
   readyAt: Record<Weapon, number>;
   /** Położenie krok wcześniej, do płynnego rysowania między krokami. */
   before: Place;
+}
+
+/** Pocisk z działka. */
+export interface Shell {
+  owner: Car;
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  age: number;
 }
 
 /** Ostatnia wiadomość o aucie z drugiego telefonu, przesuwana dalej z jego prędkością. */
@@ -145,11 +166,16 @@ export type WorldEvent =
   | { type: 'hit'; x: number; y: number; car: Car; power: number }
   | { type: 'item'; x: number; y: number; car: Car; item: Item }
   | { type: 'fire'; x: number; y: number; car: Car; weapon: Weapon; target: Car | null }
+  | { type: 'shot'; x: number; y: number; z: number; car: Car }
+  | { type: 'spark'; x: number; y: number; z: number; car: Car; target: Car }
   | { type: 'boom'; x: number; y: number; z: number; car: Car; target: Car | null }
   | { type: 'end'; x: number; y: number; car: Car; ending: Ending };
 
 /** Po tylu sekundach bez wiadomości auto z drugiego telefonu zwalnia i czeka. */
 const REMOTE_PATIENCE = 0.6;
+
+/** Nad drogą nawierzchnia nie ma znaczenia. */
+const IN_AIR = { grip: 0.85, speed: 1, accel: 1 };
 
 const IDLE: Controls = { steer: 0, gas: false, brake: false };
 
@@ -171,6 +197,7 @@ export class World {
   /** Olej rozlany przez graczy, też należy do items. */
   readonly spills: Item[] = [];
   rockets: Rocket[] = [];
+  shells: Shell[] = [];
   readonly features: Features;
   /** Trzy pasy, po których jeżdżą rywale i na których leżą przedmioty. */
   private readonly lanes: readonly number[];
@@ -301,8 +328,10 @@ export class World {
     }
     this.humans.forEach((car, i) => {
       const weapon = controls[i]?.weapon;
-      if (weapon && car.ending === null && this.time >= car.readyAt[weapon]) this.fire(car, weapon);
+      if (weapon && car.ending === null && hasWeapon(car.spec, weapon) && this.time >= car.readyAt[weapon]) this.fire(car, weapon);
     });
+    for (const car of this.cars) if (car.shells > 0 && this.time >= car.nextShell) this.shoot(car);
+    this.shells = this.shells.filter((shell) => this.moveShell(shell));
     this.rockets = this.rockets.filter((rocket) => {
       const isOver = moveRocket(rocket, this.track, (distance, offset) => heightAt(this.track, this.features, distance, offset), STEP);
       if (isOver) this.explode(rocket);
@@ -335,6 +364,15 @@ export class World {
       this.rockets.push(launchRocket(car, target));
       return;
     }
+    if (weapon === 'cannon') {
+      car.shells = CANNON.shells;
+      car.nextShell = this.time;
+      return;
+    }
+    if (weapon === 'hover') {
+      car.hoverUntil = this.time + HOVER.seconds;
+      return;
+    }
     const x = car.x - Math.cos(car.angle) * 150;
     const y = car.y - Math.sin(car.angle) * 150;
     const { distance, offset } = this.track.locate(x, y, car.progress);
@@ -342,6 +380,56 @@ export class World {
     this.items.push(spill);
     this.spills.push(spill);
     this.dryAt.set(spill, this.time + OIL_SECONDS);
+  }
+
+  private shoot(car: Car): void {
+    car.shells--;
+    car.nextShell = this.time + CANNON.every;
+    // Raz z lewej, raz z prawej lufy.
+    const side = car.shells % 2 ? 15 : -15;
+    const x = car.x + Math.cos(car.angle) * 75 - Math.sin(car.angle) * side;
+    const y = car.y + Math.sin(car.angle) * 75 + Math.cos(car.angle) * side;
+    const z = car.z + 22;
+    this.shells.push({ owner: car, x, y, z, angle: this.aim(car, x, y), age: 0 });
+    this.events.push({ type: 'shot', x, y, z, car });
+  }
+
+  /** Kierunek na najbliższe auto z przodu, z poprawką na jego ruch, albo po prostu przed siebie. */
+  private aim(car: Car, x: number, y: number): number {
+    let best = CANNON.speed * CANNON.seconds;
+    let angle = car.angle;
+    for (const other of this.cars) {
+      const distance = Math.hypot(other.x - x, other.y - y);
+      if (other === car || distance > best) continue;
+      const time = distance / CANNON.speed;
+      const wanted = Math.atan2(other.y + other.vy * time - y, other.x + other.vx * time - x);
+      if (Math.abs(angleDiff(car.angle, wanted)) > CANNON.aim) continue;
+      best = distance;
+      angle = wanted;
+    }
+    return angle;
+  }
+
+  /** Zwraca false, gdy pocisk trafił albo doleciał do końca. */
+  private moveShell(shell: Shell): boolean {
+    shell.age += STEP;
+    shell.x += Math.cos(shell.angle) * CANNON.speed * STEP;
+    shell.y += Math.sin(shell.angle) * CANNON.speed * STEP;
+    const target = this.cars.find((car) => car !== shell.owner && Math.hypot(car.x - shell.x, car.y - shell.y) < CANNON.hit);
+    if (!target) return shell.age < CANNON.seconds;
+    this.events.push({ type: 'spark', x: target.x, y: target.y, z: target.z + 25, car: shell.owner, target });
+    if (target.remote) return false;
+    target.vx *= CANNON.slow;
+    target.vy *= CANNON.slow;
+    this.wound(target, CANNON.damage);
+    return false;
+  }
+
+  /** Broń uszkadza auto, ale nigdy nie psuje go do końca. */
+  private wound(car: Car, amount: number): void {
+    const { health } = car;
+    this.damage(car, amount);
+    car.health = Math.max(car.health, Math.min(health, MIN_HEALTH));
   }
 
   private explode({ x, y, z, owner, target }: Rocket): void {
@@ -353,9 +441,7 @@ export class World {
     target.vy *= 0.3;
     target.vz = 260;
     target.slipUntil = this.time + 1.3;
-    const { health } = target;
-    this.damage(target, ROCKET_DAMAGE);
-    target.health = Math.max(target.health, Math.min(health, MIN_HEALTH));
+    this.wound(target, ROCKET_DAMAGE);
   }
 
   /** Kto wygrał ten pojedynek. Kto dojechał, wygrywa z tym, kto nie dojechał. Null oznacza remis. */
@@ -366,7 +452,7 @@ export class World {
 
   /** Auta, o których drugi telefon musi wiedzieć ode mnie: moje, a od założyciela pokoju także rywale. */
   packCars(): number[][] {
-    return (this.online?.isHost ? [this.player, ...this.rivals] : [this.player]).map(packCar);
+    return (this.online?.isHost ? [this.player, ...this.rivals] : [this.player]).map((car) => packCar(car, this.isHovering(car)));
   }
 
   /** Numer auta, który na obu telefonach znaczy to samo: założyciel pokoju, gość, a potem rywale. */
@@ -441,14 +527,15 @@ export class World {
       if (car.human && car.jumped) this.spinInAir(car, controls);
     } else {
       // Pod górę auto zwalnia, a z górki się rozpędza.
-      const slope = (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
+      const hovering = this.isHovering(car);
+      const slope = hovering ? 0 : (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
       forward -= slope * 420 * STEP;
-      const slipping = this.time < car.slipUntil;
-      const rough = Math.max(0, Math.min(1, (this.beside(car) - COAST[0]) / (COAST[1] - COAST[0])));
+      const slipping = !hovering && this.time < car.slipUntil;
+      const rough = hovering ? 0 : Math.max(0, Math.min(1, (this.beside(car) - COAST[0]) / (COAST[1] - COAST[0])));
       const hasFuel = car.fuel > 0;
       // Mocno uszkodzone auto jedzie wolniej.
       const condition = car.health > 40 ? 1 : 0.8 + car.health / 200;
-      const surface = handling(this.track.spec.surface, spec);
+      const surface = hovering ? IN_AIR : handling(this.track.spec.surface, spec);
       const top = spec.speed * surface.speed * condition * (car.overheated ? 0.55 : 1) * this.leaderDrag(car) * (1 - rough * (1 - spec.offroad));
 
       if (car.human) this.warm(car, controls, forward / top);
@@ -478,6 +565,10 @@ export class World {
     car.y += car.vy * STEP;
     this.trackProgress(car);
     this.rescue(car, controls);
+  }
+
+  private isHovering(car: Car): boolean {
+    return this.time < car.hoverUntil;
   }
 
   /** W powietrzu strzałki obracają auto. Po ich puszczeniu ustawia się ono samo w stronę lotu. */
@@ -527,6 +618,13 @@ export class World {
 
   /** Auto jedzie po ziemi, a gdy ona opada szybciej, niż auto spada, odrywa się i leci. */
   private followGround(car: Car, previousGround: number): void {
+    if (this.isHovering(car)) {
+      // Odrzutowiec płynnie wznosi się i ląduje, a skręca tak jak na ziemi.
+      const height = HOVER.height * Math.min(1, (car.hoverUntil - this.time) / HOVER.landing);
+      car.z += (car.ground + height - car.z) * Math.min(1, STEP * 7);
+      Object.assign(car, { vz: 0, flying: false, jumped: false, spinSpeed: 0 });
+      return;
+    }
     const climb = (car.ground - previousGround) / STEP;
     const fall = car.vz - GRAVITY * this.track.spec.theme.gravity * STEP;
     const z = car.z + fall * STEP;
@@ -553,7 +651,7 @@ export class World {
     const bank = this.bankAt(car.progress);
     const { half, theme } = this.track.spec;
     const speed = Math.hypot(car.vx, car.vy);
-    if (!bank || car.flying || speed < 260 || Math.abs(car.offset) > half + 15 || car.offset * bank.outer < half * 0.8) return;
+    if (!bank || car.flying || this.isHovering(car) || speed < 260 || Math.abs(car.offset) > half + 15 || car.offset * bank.outer < half * 0.8) return;
     const road = this.track.angleAt(car.progress);
     const along = car.vx * Math.cos(road) + car.vy * Math.sin(road);
     const outward = (car.vy * Math.cos(road) - car.vx * Math.sin(road)) * bank.outer;
@@ -598,7 +696,7 @@ export class World {
 
   private respawn(car: Car): void {
     const spot = this.track.at(car.progress);
-    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, jumped: false, spinSpeed: 0, offset: 0, lostSince: null, stuckSince: null });
+    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, jumped: false, spinSpeed: 0, hoverUntil: 0, offset: 0, lostSince: null, stuckSince: null });
     car.angle = this.track.angleAt(car.progress);
     car.ground = this.heightAt(car);
     car.z = car.ground;
@@ -804,7 +902,7 @@ export class World {
     return {
       spec, human, remote: null, coins: 0, ending: null, nextHit: 0, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, heat: 0, overheated: false, finishedAt: null,
-      lane: offset, touching: new Set(), readyAt: { rocket: FIRST_SHOT, oil: FIRST_SHOT }, before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
+      lane: offset, touching: new Set(), readyAt: { rocket: FIRST_SHOT, oil: FIRST_SHOT, cannon: FIRST_SHOT, hover: FIRST_SHOT }, hoverUntil: 0, shells: 0, nextShell: 0, before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };
   }
 
@@ -886,8 +984,8 @@ export class World {
 
 const standing = ({ x, y, z, angle, progress }: Car): RemoteCar => ({ x, y, z, angle, sentAngle: angle, progress, vx: 0, vy: 0, turn: 0, flying: false, time: -Infinity, age: 0 });
 
-function packCar({ x, y, z, angle, vx, vy, flying, progress, finishedAt }: Car): number[] {
-  return [x, y, z, angle * 100, vx, vy, Number(flying), progress, finishedAt === null ? -1 : finishedAt * 1000].map(Math.round);
+function packCar({ x, y, z, angle, vx, vy, flying, progress, finishedAt }: Car, isHovering: boolean): number[] {
+  return [x, y, z, angle * 100, vx, vy, Number(flying || isHovering), progress, finishedAt === null ? -1 : finishedAt * 1000].map(Math.round);
 }
 
 function unpackCar(car: Car, remote: RemoteCar, time: number, delay: number, packed: number[]): void {

@@ -129,6 +129,19 @@ export function itemTextures(scene: Phaser.Scene): void {
     ctx.rotate(-Math.PI / 4);
     drawRocket(ctx);
   });
+  paint(scene, 'item-cannon', 110, 110, (ctx) => {
+    ctx.translate(55, 55);
+    ctx.rotate(-Math.PI / 4);
+    for (const y of [-24, 4]) {
+      box(ctx, '#ffd166', -30, y, 40, 20, 5);
+      box(ctx, '#c98a00', -30, y, 10, 20, 4);
+      shape(ctx, '#e8590c', [[10, y], [26, y + 3], [38, y + 10], [26, y + 17], [10, y + 20]]);
+    }
+  });
+  paint(scene, 'item-hover', 110, 110, (ctx) => {
+    shape(ctx, '#ffffff', [[55, 12], [84, 46], [66, 46], [66, 70], [44, 70], [44, 46], [26, 46]]);
+    for (const x of [30, 55, 80]) shape(ctx, '#ffd166', [[x - 9, 78], [x + 9, 78], [x, 102]]);
+  });
   // Ta rakieta leci w prawo, a gra obraca ją w stronę lotu.
   paint(scene, 'rocket', 110, 60, (ctx) => {
     ctx.translate(55, 30);

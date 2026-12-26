@@ -25,6 +25,8 @@ export interface CarSpec {
   offroad: number;
   /** Jak długo silnik wytrzymuje pełną prędkość (1 = zwyczajnie). */
   cooling: number;
+  /** Potrafi unosić się nad drogą i ma działko. */
+  flies?: true;
 }
 
 export const CARS: readonly CarSpec[] = [
@@ -51,7 +53,7 @@ export const CARS: readonly CarSpec[] = [
   { id: 'ciezarowka', name: 'Ciężarówka', shape: 'truck', color: '#2456c9', accent: '#ff8c2b', price: 120, speed: 800, accel: 480, grip: 1.05, armor: 3, tank: 2, offroad: 0.6, cooling: 1.2 },
   { id: 'dragster', name: 'Dragster', shape: 'dragster', color: '#7b3ff2', accent: '#ffd21f', price: 160, speed: 920, accel: 900, grip: 0.95, armor: 0.9, tank: 0.8, offroad: 0.3, cooling: 0.8 },
   { id: 'czolg', name: 'Czołg', shape: 'tank', color: '#5f7a3a', accent: '#c9d6a0', price: 180, speed: 760, accel: 560, grip: 1.3, armor: 4, tank: 1.5, offroad: 1, cooling: 1.3 },
-  { id: 'odrzutowiec', name: 'Odrzutowiec', shape: 'jet', color: '#f4f7fb', accent: '#e63946', price: 250, speed: 960, accel: 780, grip: 1.15, armor: 0.9, tank: 1, offroad: 0.4, cooling: 0.95 },
+  { id: 'odrzutowiec', name: 'Odrzutowiec', shape: 'jet', color: '#f4f7fb', accent: '#e63946', price: 250, speed: 960, accel: 780, grip: 1.15, armor: 0.9, tank: 1, offroad: 0.4, cooling: 0.95, flies: true },
 ];
 
 /** Auta rywali: osobne kolory, żeby gracz łatwo odróżnił swoje. */

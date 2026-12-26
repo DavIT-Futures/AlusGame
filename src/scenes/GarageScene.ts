@@ -69,7 +69,8 @@ export class GarageScene extends Phaser.Scene {
     const spec = myCar(model);
 
     this.add.ellipse(x - 285, top + 150, 430, 200, 0xffffff, 0.12);
-    addTurntable(this, x - 285, top + 170, spec, 2.1);
+    addTurntable(this, x - 285, top + (model.flies ? 185 : 170), spec, model.flies ? 1.7 : 2.1);
+    if (model.flies) addText(this, x - 285, top + 6, 'Lata i strzela z działka!', 38);
     addText(this, x - 285, top + 292, model.name, 58, { color: COLORS.title });
 
     const stats: [string, number][] = [

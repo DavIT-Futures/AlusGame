@@ -44,8 +44,8 @@ export class DuelHudScene extends HudScene {
     this.add.rectangle(0, height / 2 - 6, width, 12, COLORS.skyTop).setOrigin(0);
     const { humans } = this.race.world;
     this.sides = [
-      this.addSide(humans[0]!, this.race.controls, false, { left: 'LEFT', right: 'RIGHT', brake: 'DOWN', rocket: 'UP', oil: 'ENTER' }),
-      this.addSide(humans[1]!, this.race.controls2, true, { left: 'A', right: 'D', brake: 'S', rocket: 'W', oil: 'E' }),
+      this.addSide(humans[0]!, this.race.controls, false, { left: 'LEFT', right: 'RIGHT', brake: 'DOWN', rocket: 'UP', oil: 'ENTER', cannon: 'SPACE', hover: 'SHIFT' }),
+      this.addSide(humans[1]!, this.race.controls2, true, { left: 'A', right: 'D', brake: 'S', rocket: 'W', oil: 'E', cannon: 'R', hover: 'Q' }),
     ];
   }
 
@@ -83,7 +83,7 @@ export class DuelHudScene extends HudScene {
       add('left', 28, 340, COLORS.button);
       add('brake', width / 2 - 130, 260, 0xc0392b);
       add('right', width - 368, 340, COLORS.button);
-      side.weapons = [this.addWeapon('oil', 110, y - 115, 76), this.addWeapon('rocket', width - 110, y - 115, 76)];
+      side.weapons = this.addWeapons(side.car, 110, y - 115, 76);
       side.box.add(side.weapons.map(({ box }) => box));
     }
   }

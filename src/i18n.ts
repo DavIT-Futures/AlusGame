@@ -115,6 +115,7 @@ const ENGLISH: Record<string, string> = {
   'Dragster': 'Dragster',
   'Czołg': 'Tank',
   'Odrzutowiec': 'Jet',
+  'Lata i strzela z działka!': 'Flies and has a cannon!',
   'Wybierz auto': 'Choose a car',
   'Zmień auto': 'Change car',
   'Zmień': 'Change',
