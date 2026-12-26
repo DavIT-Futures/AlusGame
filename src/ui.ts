@@ -9,6 +9,14 @@ interface ButtonOptions {
   selected?: boolean;
 }
 
+export function addBackground(scene: Phaser.Scene): void {
+  const { width, height } = scene.scale;
+  scene.add
+    .graphics()
+    .fillGradientStyle(COLORS.skyTop, COLORS.skyTop, COLORS.skyBottom, COLORS.skyBottom)
+    .fillRect(0, 0, width, height);
+}
+
 export function addText(
   scene: Phaser.Scene,
   x: number,

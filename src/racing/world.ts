@@ -1,4 +1,5 @@
 import { RIVALS, type CarSpec } from './cars';
+import { findFeatures, flight, GRAVITY, type Bank, type Features } from './features';
 import type { Level } from './levels';
 import { angleDiff, ROAD_HALF, type Track } from './track';
 
@@ -6,7 +7,6 @@ import { angleDiff, ROAD_HALF, type Track } from './track';
 
 export const LAPS = 3;
 const STEP = 1 / 60;
-const GRAVITY = 1500;
 const COUNTDOWN = 3;
 /** Auto to dwa koła zderzeniowe: z przodu i z tyłu. */
 const CIRCLE_OFFSET = 32;
@@ -52,6 +52,7 @@ export interface Car {
   slipUntil: number;
   lostSince: number | null;
   stuckSince: number | null;
+  inDitch: boolean;
   finishedAt: number | null;
   lane: number;
   touching: Set<Item>;
@@ -76,8 +77,7 @@ export class World {
   readonly rivals: Car[];
   readonly cars: Car[];
   readonly items: Item[] = [];
-  /** Odległości od startu, w których są górki. */
-  readonly hills: number[];
+  readonly features: Features;
   coins = 0;
   ending: Ending | null = null;
   private events: WorldEvent[] = [];
@@ -93,7 +93,7 @@ export class World {
     this.rivals = RIVALS.map((spec, i) => this.placeCar(spec, -140 - i * 170, i % 2 ? 80 : -80));
     this.player = this.placeCar(playerSpec, -140 - RIVALS.length * 170, 80);
     this.cars = [this.player, ...this.rivals];
-    this.hills = this.findHills(3);
+    this.features = findFeatures(track);
     this.placeItems();
     this.placeDecor();
   }
@@ -162,8 +162,9 @@ export class World {
   private drive(car: Car, controls: Controls): void {
     const { spec } = car;
     const isPlayer = car === this.player;
-    const cos = Math.cos(car.angle);
-    const sin = Math.sin(car.angle);
+    const oldAngle = car.angle;
+    let cos = Math.cos(oldAngle);
+    let sin = Math.sin(oldAngle);
     let forward = car.vx * cos + car.vy * sin;
     let sideways = -car.vx * sin + car.vy * cos;
 
@@ -171,7 +172,7 @@ export class World {
 
     if (car.z > 0 || car.vz > 0) {
       car.z += car.vz * STEP;
-      car.vz -= GRAVITY * STEP;
+      car.vz -= GRAVITY * this.track.spec.theme.gravity * STEP;
       if (car.z <= 0) {
         car.z = 0;
         car.vz = 0;
@@ -197,11 +198,20 @@ export class World {
       }
       if (forward > top) forward = Math.max(top, forward - (onRoad ? 300 : 1300) * STEP);
 
-      const grip = 7.5 * spec.grip * this.track.spec.grip * (slipping ? 0.12 : 1);
+      const bank = onRoad ? this.bankAt(car.progress) : null;
+      const grip = 7.5 * spec.grip * this.track.spec.theme.grip * (bank ? 1.6 : 1) * (slipping ? 0.12 : 1);
       sideways *= Math.exp(-grip * STEP);
 
       const turning = Math.min(1, Math.abs(forward) / 260) * Math.sign(forward);
       car.angle += car.steer * turning * 2.5 * Math.sqrt(spec.grip) * STEP;
+      // Pochylony zakręt sam prowadzi auto, więc można go przejechać z pełną prędkością.
+      if (bank && forward > 0) {
+        const curve = this.track.bend(car.progress - 60, car.progress + 60) / 120;
+        const guided = curve * forward * 0.6 * STEP;
+        car.angle += guided;
+        cos = Math.cos(oldAngle + guided);
+        sin = Math.sin(oldAngle + guided);
+      }
       if (slipping) car.angle += Math.sin(this.time * 13) * 2.2 * STEP;
     }
 
@@ -221,6 +231,12 @@ export class World {
     else if (this.time - car.stuckSince > 1.5) this.respawn(car);
   }
 
+  private bankAt(progress: number): Bank | null {
+    const { length } = this.track;
+    const here = ((progress % length) + length) % length;
+    return this.features.banks.find((bank) => here > bank.from && here < bank.to) ?? null;
+  }
+
   private trackProgress(car: Car): void {
     const { length } = this.track;
     const previous = car.progress;
@@ -229,14 +245,25 @@ export class World {
     car.offset = place.offset;
 
     if (car.z === 0) {
-      for (const hill of this.hills) {
-        const here = ((car.progress % length) + length) % length;
-        const was = here - (car.progress - previous);
-        const speed = Math.hypot(car.vx, car.vy);
-        if (was < hill && here >= hill && speed > 220 && Math.abs(car.offset) < ROAD_HALF) {
-          car.vz = speed * 0.55;
-          if (car === this.player) this.emit('jump', car);
-        }
+      const here = ((car.progress % length) + length) % length;
+      const was = here - (car.progress - previous);
+      const speed = Math.hypot(car.vx, car.vy);
+      const onRoad = Math.abs(car.offset) < ROAD_HALF;
+      const passed = (d: number) => onRoad && was < d && here >= d;
+      const jump = this.features.jumps.find((j) => passed(j.distance));
+      if (jump && speed > 220) {
+        car.vz = speed * jump.power;
+        if (car === this.player) this.emit('jump', car);
+      }
+      // Kto nie doskoczył, wpada do rowu i traci prędkość.
+      const ditch = this.features.ditches.find((d) => onRoad && here > d.from && here < d.to);
+      if (!ditch) car.inDitch = false;
+      else if (!car.inDitch) {
+        car.inDitch = true;
+        car.vx *= 0.5;
+        car.vy *= 0.5;
+        this.damage(car, 6);
+        if (car === this.player) this.events.push({ type: 'hit', x: car.x, y: car.y, power: 200 });
       }
     }
 
@@ -265,7 +292,7 @@ export class World {
     const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
     const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
     const pace = car === this.player ? 1 : this.level.rivalPace * this.rubberBand(car);
-    const wanted = car.spec.speed * pace * (1 - Math.min(0.4, bend * 0.25));
+    const wanted = car.spec.speed * pace * (1 - Math.min(0.4, bend * (this.bankAt(car.progress + 200) ? 0.08 : 0.25)));
     return {
       steer: Math.max(-1, Math.min(1, turn * 3)),
       gas: speed < wanted,
@@ -431,52 +458,47 @@ export class World {
     const spot = this.track.at(progress, offset);
     return {
       spec, x: spot.x, y: spot.y, angle: this.track.angleAt(progress), vx: 0, vy: 0, z: 0, vz: 0, steer: 0,
-      fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, finishedAt: null,
+      fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, inDitch: false, finishedAt: null,
       lane: offset, touching: new Set(),
     };
   }
 
-  /** Górki stoją na najprostszych odcinkach, żeby po skoku wylądować na drodze. */
-  private findHills(count: number): number[] {
-    const { length } = this.track;
-    const spots: { distance: number; bend: number }[] = [];
-    for (let d = 900; d < length - 1100; d += 40) {
-      let bend = 0;
-      for (let k = -200; k < 700; k += 100) bend += Math.abs(this.track.bend(d + k, d + k + 100));
-      spots.push({ distance: d, bend });
-    }
-    spots.sort((a, b) => a.bend - b.bend);
-    const hills: number[] = [];
-    for (const spot of spots) {
-      if (hills.length === count) break;
-      if (hills.every((hill) => Math.abs(hill - spot.distance) > length / 6)) hills.push(spot.distance);
-    }
-    return hills.sort((a, b) => a - b);
-  }
-
   private placeItems(): void {
     const { length } = this.track;
-    const nearHill = (d: number) => this.hills.some((hill) => d > hill - 260 && d < hill + 700);
+    const { jumps, crossings, banks } = this.features;
     const lane = () => LANES[Math.floor(this.random() * LANES.length)]!;
+    const taken = (d: number) =>
+      jumps.some((jump) => d > jump.distance - 260 && d < jump.distance + flight(this.track, jump) + 170) ||
+      crossings.some((crossing) => Math.abs(d - crossing) < 330);
 
-    for (const hill of this.hills) {
-      for (const k of [200, 300, 400]) this.addItem('coin', hill + k, 0);
+    for (const jump of jumps) {
+      for (const k of [0.3, 0.5, 0.7]) this.addItem('coin', jump.distance + flight(this.track, jump) * k, 0);
     }
-    // Kanistry i klucze są rozłożone równo, a na długich torach jest ich więcej, żeby zawsze dało się dojechać.
-    const supplies: [ItemKind, number][] =
-      length > 15000
-        ? [['fuel', 0.2], ['repair', 0.35], ['fuel', 0.5], ['repair', 0.65], ['fuel', 0.8]]
-        : [['fuel', 0.3], ['repair', 0.55], ['fuel', 0.8]];
-    for (const [kind, part] of supplies) {
-      let distance = length * part;
-      while (nearHill(distance)) distance += 60;
-      this.addItem(kind, distance, lane());
+    // Monety przy wysokiej krawędzi zachęcają do jazdy po rampie.
+    for (const { from, to, outer } of banks) {
+      for (let d = from + 100; d < to - 60; d += 170) this.addItem('coin', d, outer * 115);
     }
+    // Kanistry i klucze są rozłożone równo, a na długich trasach jest ich więcej, żeby zawsze dało się dojechać.
+    const supply = (kind: ItemKind, count: number, shift: number) => {
+      for (let i = 0; i < count; i++) {
+        let distance = (length * (i + shift)) / count;
+        while (taken(distance) || this.items.some((item) => Math.abs(item.distance - distance) < 90)) distance += 40;
+        this.addItem(kind, distance, lane());
+      }
+    };
+    supply('fuel', Math.max(2, Math.round(length / 4500)), 0.6);
+    supply('repair', Math.max(1, Math.round(length / 9000)), 0.55);
 
-    const obstacles: ItemKind[] = ['cone', 'hole', 'tires', 'oil', 'rock', 'hole', 'cone'];
+    const obstacles: ItemKind[] = ['cone', 'hole', 'tires', 'oil', 'hole', 'rock', 'hole', 'cone'];
     let turn = Math.floor(this.random() * obstacles.length);
     for (let d = 700; d < length - 500; d += this.level.obstacleGap * (0.8 + this.random() * 0.4)) {
-      if (nearHill(d)) continue;
+      if (taken(d)) continue;
+      const bank = banks.find(({ from, to }) => d > from - 150 && d < to + 60);
+      if (bank) {
+        // Na rampie górą jedzie się po monety, a dołem trzeba ominąć dołek.
+        this.addItem('hole', d, bank.outer * -105);
+        continue;
+      }
       if (this.items.some((item) => Math.abs(item.distance - d) < 130)) continue;
       const spot = lane();
       this.addItem(obstacles[turn++ % obstacles.length]!, d, spot);

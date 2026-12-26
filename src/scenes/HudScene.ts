@@ -6,7 +6,7 @@ import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
 
-type Pedal = 'left' | 'right' | 'gas' | 'brake';
+type Pedal = 'left' | 'right' | 'brake';
 
 /** Liczniki, przyciski do jazdy, pauza i wynik wyścigu. */
 export class HudScene extends Phaser.Scene {
@@ -30,7 +30,7 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.race = this.scene.get('race') as RaceScene;
     this.pedals = [];
-    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S') ?? {}) as typeof this.keys;
+    this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
     const area = safeArea(this);
     this.top = area.top + 24;
 
@@ -142,17 +142,17 @@ export class HudScene extends Phaser.Scene {
         .strokeRoundedRect(-w / 2, -140, w, 280, 44);
       const side = pedal === 'left' ? -1 : 1;
       const label =
-        pedal === 'gas' || pedal === 'brake'
-          ? addText(this, 0, 4, pedal === 'gas' ? 'GAZ' : 'STOP', pedal === 'gas' ? 84 : 66)
+        pedal === 'brake'
+          ? addText(this, 0, 4, 'STOP', 66)
           : this.add.triangle(0, 0, side * 58, 0, side * -42, -68, side * -42, 68, 0xffffff).setOrigin(0);
       const image = this.add.container(x + w / 2, y + 140, [back, label]);
       // Pole dotyku jest większe niż przycisk, żeby łatwo było trafić kciukiem.
       this.pedals.push({ pedal, image, area: new Phaser.Geom.Rectangle(x - 8, y - 60, w + 16, height - y + 60) });
     };
-    add('left', 28, 218, COLORS.button);
-    add('right', 262, 218, COLORS.button);
-    add('brake', width - 514, 212, 0xc0392b);
-    add('gas', width - 286, 258, 0x2a9d5c);
+    // Strzałki są po bokach, pod oba kciuki. Gazu nie ma, bo auto przyspiesza samo.
+    add('left', 28, 340, COLORS.button);
+    add('brake', width / 2 - 130, 260, 0xc0392b);
+    add('right', width - 368, 340, COLORS.button);
   }
 
   private readControls(): void {
@@ -169,8 +169,8 @@ export class HudScene extends Phaser.Scene {
     const left = pressed.has('left') || key('LEFT', 'A');
     const right = pressed.has('right') || key('RIGHT', 'D');
     controls.steer = Number(right) - Number(left);
-    controls.gas = pressed.has('gas') || key('UP', 'W');
     controls.brake = pressed.has('brake') || key('DOWN', 'S');
+    controls.gas = !controls.brake;
   }
 
   private pause(): void {
@@ -217,7 +217,7 @@ export class HudScene extends Phaser.Scene {
     const finished = ending === 'finish';
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : `${place}. miejsce!`;
     const { x, top } = this.addPanel(title, 920);
-    const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry\ni puszczaj gaz w zakrętach.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
+    const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry,\nzanim skończy się paliwo.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
     const details = finished ? `Czas: ${formatTime(time)}${record ? '\nNowy rekord!' : ''}` : hint;
     addText(this, x, top + 275, details, 56);
     this.add.image(x - 60, top + 430, 'item-coin');

@@ -1,6 +1,8 @@
 import * as Phaser from 'phaser';
 import type { CarSpec } from './cars';
-import { ROAD_HALF, type Track, type TrackSpec } from './track';
+import type { Bank, Features } from './features';
+import { ROAD_HALF, type Track } from './track';
+import type { Theme } from './themes';
 
 /** Cała grafika wyścigów jest rysowana kodem, bez plików z obrazkami. */
 
@@ -222,11 +224,35 @@ export function itemTextures(scene: Phaser.Scene): void {
     disc(ctx, '#ffd95e', 45, 43, 24);
     star(ctx, '#fff6cf', 45, 44, 17, 7.5, 5);
   });
-  paint(scene, 'item-tree', 180, 180, (ctx) => {
-    for (const [color, r, d] of [['#2f7d32', 40, 46], ['#3f9a3f', 36, 36], ['#5cb850', 26, 24]] as const) {
+  const crown = (key: string, [dark, middle, bright, fruit]: [string, string, string, string]) => paint(scene, key, 180, 180, (ctx) => {
+    for (const [color, r, d] of [[dark, 40, 46], [middle, 36, 36], [bright, 26, 24]] as const) {
       for (let k = 0; k < 7; k++) disc(ctx, color, 90 + Math.cos(k * 0.9) * d - (46 - d) / 3, 90 + Math.sin(k * 0.9) * d - (46 - d) / 3, r);
     }
-    for (const [x, y] of [[62, 70], [104, 58], [96, 104], [58, 112]] as const) disc(ctx, '#e63946', x, y, 7);
+    for (const [x, y] of [[62, 70], [104, 58], [96, 104], [58, 112]] as const) disc(ctx, fruit, x, y, 7);
+  });
+  crown('item-tree', ['#2f7d32', '#3f9a3f', '#5cb850', '#e63946']);
+  crown('item-autumn', ['#a8431a', '#d2601a', '#f0922b', '#ffd166']);
+  paint(scene, 'item-crater', 180, 180, (ctx) => {
+    disc(ctx, '#c9cdd9', 90, 90, 74);
+    disc(ctx, '#6f7486', 90, 90, 60);
+    disc(ctx, '#83889b', 98, 98, 50);
+    disc(ctx, '#c9cdd9', 40, 36, 14);
+    disc(ctx, '#6f7486', 42, 38, 9);
+  });
+  paint(scene, 'item-lava', 180, 180, (ctx) => {
+    star(ctx, '#2b2022', 90, 90, 84, 66, 9);
+    star(ctx, '#4d3a3a', 90, 90, 62, 50, 9);
+    disc(ctx, '#e8590c', 90, 90, 36);
+    disc(ctx, '#ffb347', 90, 90, 26);
+    disc(ctx, '#ffe08a', 84, 84, 13);
+  });
+  paint(scene, 'item-house', 180, 180, (ctx) => {
+    box(ctx, 'rgba(0,0,0,0.3)', 30, 32, 138, 138, 10);
+    box(ctx, '#8a94a8', 18, 18, 140, 140, 10);
+    box(ctx, '#6c7689', 30, 30, 116, 116, 6);
+    for (const [x, y] of [[42, 42], [92, 42], [42, 92]] as const) box(ctx, '#ffd98a', x, y, 38, 38, 5);
+    box(ctx, '#d9dee8', 96, 96, 34, 34, 5);
+    disc(ctx, '#6c7689', 113, 113, 11);
   });
   paint(scene, 'item-pine', 180, 180, (ctx) => {
     for (const [color, r] of [['#1d5b4a', 84], ['#2a7a62', 64], ['#cfe6f2', 48], ['#ffffff', 24]] as const) star(ctx, color, 90, 90, r, r * 0.68, 11);
@@ -267,12 +293,12 @@ function star(ctx: Ctx, color: string, x: number, y: number, outer: number, inne
   shape(ctx, color, points);
 }
 
-export function groundTexture(scene: Phaser.Scene, spec: TrackSpec): string {
-  return paint(scene, `ground-${spec.id}`, 256, 256, (ctx) => {
-    ctx.fillStyle = spec.ground;
+export function groundTexture(scene: Phaser.Scene, theme: Theme): string {
+  return paint(scene, `ground-${theme.ground}`, 256, 256, (ctx) => {
+    ctx.fillStyle = theme.ground;
     ctx.fillRect(0, 0, 256, 256);
     for (const [x, y, r] of [[60, 60, 26], [180, 50, 14], [130, 150, 34], [50, 200, 18], [210, 190, 22]] as const) {
-      disc(ctx, spec.groundSpot, x, y, r);
+      disc(ctx, theme.groundSpot, x, y, r);
     }
   });
 }
@@ -282,7 +308,7 @@ const OVERLAP = 8;
 const RESOLUTION = 0.75;
 
 /** Rysuje drogę na kwadratowych kafelkach. Jeden obraz całego toru byłby za duży dla telefonu. */
-export function addRoad(scene: Phaser.Scene, track: Track, hills: readonly number[]): Phaser.GameObjects.Image[] {
+export function addRoad(scene: Phaser.Scene, track: Track, features: Features): Phaser.GameObjects.Image[] {
   const prefix = `road-${track.spec.id}-`;
   for (const key of scene.textures.getTextureKeys()) {
     if (key.startsWith('road-') && !key.startsWith(prefix)) scene.textures.remove(key);
@@ -305,7 +331,7 @@ export function addRoad(scene: Phaser.Scene, track: Track, hills: readonly numbe
       const key = paint(scene, `${prefix}${Math.round(x)}-${Math.round(y)}`, size, size, (ctx) => {
         ctx.scale(RESOLUTION, RESOLUTION);
         ctx.translate(-x, -y);
-        drawRoad(ctx, track, path, hills);
+        drawRoad(ctx, track, path, features);
       });
       images.push(scene.add.image(x, y, key).setOrigin(0).setScale(1 / RESOLUTION));
     }
@@ -313,8 +339,8 @@ export function addRoad(scene: Phaser.Scene, track: Track, hills: readonly numbe
   return images;
 }
 
-function drawRoad(ctx: Ctx, track: Track, path: Path2D, hills: readonly number[]): void {
-  const { spec } = track;
+function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks }: Features): void {
+  const { theme } = track.spec;
   const stroke = (color: string, width: number, dash: number[] = []) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -322,12 +348,14 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, hills: readonly number[]
     ctx.stroke(path);
   };
   ctx.lineJoin = 'round';
-  stroke(spec.groundSpot, ROAD_HALF * 2 + 76);
+  stroke(theme.groundSpot, ROAD_HALF * 2 + 76);
   stroke('#ffffff', ROAD_HALF * 2 + 36);
   stroke('#e63946', ROAD_HALF * 2 + 36, [60, 60]);
-  stroke(spec.road, ROAD_HALF * 2);
+  stroke(theme.road, ROAD_HALF * 2);
   stroke('rgba(255,255,255,0.05)', ROAD_HALF);
-  stroke(spec.line, 10, [70, 60]);
+  ctx.setLineDash([]);
+  for (const bank of banks) drawBank(ctx, track, bank);
+  stroke(theme.line, 10, [70, 60]);
   ctx.setLineDash([]);
 
   // Linia startu i mety w szachownicę.
@@ -341,15 +369,29 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, hills: readonly number[]
     }
   });
 
-  for (const hill of hills) {
-    onTrack(ctx, track, hill, () => {
-      const ramp = ctx.createLinearGradient(-190, 0, 0, 0);
+  for (const { from, to } of ditches) {
+    onTrack(ctx, track, from, () => {
+      const depth = ctx.createLinearGradient(0, 0, to - from, 0);
+      depth.addColorStop(0, '#1a1210');
+      depth.addColorStop(0.75, '#4a3328');
+      depth.addColorStop(1, '#7a5a44');
+      ctx.fillStyle = depth;
+      ctx.fillRect(0, -ROAD_HALF, to - from, ROAD_HALF * 2);
+    });
+  }
+
+  for (const { distance, power } of jumps) {
+    // Hopka jest krótsza niż duża skocznia.
+    const size = power > 0.4 ? 190 : 110;
+    onTrack(ctx, track, distance, () => {
+      const ramp = ctx.createLinearGradient(-size, 0, 0, 0);
       ramp.addColorStop(0, 'rgba(255,190,90,0)');
       ramp.addColorStop(1, 'rgba(255,214,140,0.95)');
       ctx.fillStyle = ramp;
-      ctx.fillRect(-190, -ROAD_HALF, 190, ROAD_HALF * 2);
+      ctx.fillRect(-size, -ROAD_HALF, size, ROAD_HALF * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fillRect(0, -ROAD_HALF, 26, ROAD_HALF * 2);
+      if (size < 190) return;
       ctx.strokeStyle = '#e8590c';
       ctx.lineWidth = 16;
       for (const y of [-110, 0, 110]) {
@@ -360,6 +402,30 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, hills: readonly number[]
         ctx.stroke();
       }
     });
+  }
+}
+
+/** Pochylony zakręt: im wyżej, tym jaśniej, z poprzecznymi żebrami jak na rampie. */
+function drawBank(ctx: Ctx, track: Track, { from, to, outer }: Bank): void {
+  for (const [offset, width, alpha] of [[40, 80, 0.1], [95, 60, 0.24], [150, 50, 0.45]] as const) {
+    ctx.beginPath();
+    for (let d = from; d <= to; d += 20) {
+      const p = track.at(d, outer * offset);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.strokeStyle = `rgba(255,196,110,${alpha})`;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 6;
+  for (let d = from; d <= to; d += 80) {
+    const low = track.at(d, outer * 45);
+    const high = track.at(d, outer * ROAD_HALF);
+    ctx.beginPath();
+    ctx.moveTo(low.x, low.y);
+    ctx.lineTo(high.x, high.y);
+    ctx.stroke();
   }
 }
 

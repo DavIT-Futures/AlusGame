@@ -1,8 +1,8 @@
 import * as Phaser from 'phaser';
 import { version } from '../../package.json';
-import { PROJECT_URL, PUBLISHER_URL } from '../links';
+import { PROJECT_URL } from '../links';
 import { COLORS, FONT } from '../theme';
-import { addButton } from '../ui';
+import { addBackground, addButton } from '../ui';
 import { confirmStarted, type Update } from '../updates';
 
 /** Ekran tytułowy z wyborem gier. */
@@ -38,10 +38,7 @@ export class TitleScene extends Phaser.Scene {
 
   private drawBackground(): void {
     const { width, height } = this.scale;
-    this.add
-      .graphics()
-      .fillGradientStyle(COLORS.skyTop, COLORS.skyTop, COLORS.skyBottom, COLORS.skyBottom)
-      .fillRect(0, 0, width, height);
+    addBackground(this);
 
     for (let i = 0; i < 60; i++) {
       const star = this.add.circle(
@@ -160,7 +157,7 @@ export class TitleScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const open = (url: string) => () => window.open(url, '_blank', 'noopener');
     addButton(this, width / 2 - 245, height - 320, 460, 'Strona projektu', open(PROJECT_URL));
-    addButton(this, width / 2 + 245, height - 320, 460, 'DavIT Futures', open(PUBLISHER_URL));
+    addButton(this, width / 2 + 245, height - 320, 460, 'Autor', () => this.scene.start('credits'));
 
     const update = this.registry.get('update') as Update | undefined;
     if (update) {

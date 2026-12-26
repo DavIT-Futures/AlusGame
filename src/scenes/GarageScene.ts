@@ -3,9 +3,10 @@ import { CARS, type CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { buy, chosenCar, chosenLevel, chosenTrack, isOwned, progress, recordKey, save } from '../racing/progress';
 import { carTexture, itemTextures } from '../racing/textures';
-import { Track, TRACKS, type TrackSpec } from '../racing/track';
+import { TRACKS } from '../racing/track';
+import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addButton, addText, formatTime, onTap, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, formatTime, onTap, restartOnResize, safeArea } from '../ui';
 
 /** Garaż: wybór auta, poziomu trudności i toru. */
 export class GarageScene extends Phaser.Scene {
@@ -24,10 +25,7 @@ export class GarageScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const area = safeArea(this);
     itemTextures(this);
-    this.add
-      .graphics()
-      .fillGradientStyle(COLORS.skyTop, COLORS.skyTop, COLORS.skyBottom, COLORS.skyBottom)
-      .fillRect(0, 0, width, height);
+    addBackground(this);
 
     const x = width / 2;
     const free = Math.max(0, height - area.top - area.bottom - 1880);
@@ -70,8 +68,8 @@ export class GarageScene extends Phaser.Scene {
     if (!owned) car.setTint(0x8890a8);
     else this.tweens.add({ targets: car, scale: 1.4, duration: 800, ease: 'Sine.easeInOut', yoyo: true, repeat: -1 });
 
-    this.addArrow(x - 400, top + 245, -1);
-    this.addArrow(x + 400, top + 245, 1);
+    this.addArrow(x - 400, top + 245, -1, () => this.changeCar(-1));
+    this.addArrow(x + 400, top + 245, 1, () => this.changeCar(1));
     addText(this, x, top + 520, spec.name, 76);
 
     const best = (pick: (car: CarSpec) => number) => pick(spec) / Math.max(...CARS.map(pick));
@@ -93,19 +91,21 @@ export class GarageScene extends Phaser.Scene {
     });
   }
 
-  private addArrow(x: number, y: number, step: number): void {
+  private addArrow(x: number, y: number, step: number, onPress: () => void): void {
     const back = this.add.circle(0, 0, 78, COLORS.button).setStrokeStyle(6, COLORS.buttonBorder);
     const arrow = this.add.triangle(0, 0, step * 34, 0, step * -24, -40, step * -24, 40, 0xffffff).setOrigin(0);
     const button = this.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive();
-    onTap(button, () => {
-      this.shown = (this.shown + step + CARS.length) % CARS.length;
-      const spec = CARS[this.shown]!;
-      if (isOwned(spec)) {
-        progress.car = spec.id;
-        save();
-      }
-      this.redraw();
-    });
+    onTap(button, onPress);
+  }
+
+  private changeCar(step: number): void {
+    this.shown = (this.shown + step + CARS.length) % CARS.length;
+    const spec = CARS[this.shown]!;
+    if (isOwned(spec)) {
+      progress.car = spec.id;
+      save();
+    }
+    this.redraw();
   }
 
   private addLevels(x: number, top: number): void {
@@ -121,37 +121,18 @@ export class GarageScene extends Phaser.Scene {
   }
 
   private addTracks(x: number, top: number): void {
-    TRACKS.forEach((spec, i) => this.addTrackCard(x + (i - 1) * 335, top + 160, spec));
-    const record = progress.best[recordKey()];
-    addText(this, x, top + 365, record ? `Rekord: ${formatTime(record)}` : 'Jeszcze bez rekordu', 46);
-  }
-
-  private addTrackCard(x: number, y: number, spec: TrackSpec): void {
-    const chosen = spec === chosenTrack();
-    const color = (css: string) => Phaser.Display.Color.HexStringToColor(css).color;
-    const card = this.add
-      .graphics()
-      .fillStyle(color(spec.ground))
-      .fillRoundedRect(-157, -150, 315, 300, 36)
-      .lineStyle(chosen ? 12 : 6, chosen ? COLORS.accent : COLORS.buttonBorder)
-      .strokeRoundedRect(-157, -150, 315, 300, 36);
-    const { points, bounds } = new Track(spec);
-    const scale = Math.min(225 / (bounds.maxX - bounds.minX), 170 / (bounds.maxY - bounds.minY));
-    const outline = points.map(
-      (p) =>
-        new Phaser.Math.Vector2(
-          (p.x - (bounds.minX + bounds.maxX) / 2) * scale,
-          (p.y - (bounds.minY + bounds.maxY) / 2) * scale - 38,
-        ),
-    );
-    card.lineStyle(18, color(spec.road)).strokePoints(outline, true, true);
-    const name = addText(this, 0, 108, spec.name, 48, { color: COLORS.titleOutline });
-    const button = this.add.container(x, y, [card, name]).setSize(315, 300).setInteractive();
-    onTap(button, () => {
-      progress.track = spec.id;
+    const spec = chosenTrack();
+    addTrackCard(this, x, top + 160, 460, spec, true, () => this.scene.start('tracks'));
+    const change = (step: number) => () => {
+      progress.track = TRACKS[(TRACKS.indexOf(spec) + step + TRACKS.length) % TRACKS.length]!.id;
       save();
       this.redraw();
-    });
+    };
+    this.addArrow(x - 400, top + 160, -1, change(-1));
+    this.addArrow(x + 400, top + 160, 1, change(1));
+    const record = progress.best[recordKey()];
+    const number = `Trasa ${TRACKS.indexOf(spec) + 1} z ${TRACKS.length}`;
+    addText(this, x, top + 365, `${number}. ${record ? `Rekord: ${formatTime(record)}` : 'Jeszcze bez rekordu'}`, 46);
   }
 
   private addStart(x: number, y: number): void {

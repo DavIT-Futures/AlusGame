@@ -28,7 +28,7 @@ export interface RaceResult {
 /** Rysuje wyścig. Zasady jazdy są w racing/world.ts, a liczniki i przyciski w HudScene. */
 export class RaceScene extends Phaser.Scene {
   world!: World;
-  controls: Controls = { steer: 0, gas: false, brake: false };
+  controls: Controls = { steer: 0, gas: true, brake: false };
   result: RaceResult | null = null;
   private carImages = new Map<Car, { body: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image }>();
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
@@ -48,7 +48,7 @@ export class RaceScene extends Phaser.Scene {
   create(): void {
     const track = new Track(chosenTrack());
     this.world = new World(track, chosenLevel(), chosenCar(), seededRandom(track.spec.seed));
-    this.controls = { steer: 0, gas: false, brake: false };
+    this.controls = { steer: 0, gas: true, brake: false };
     this.result = null;
     this.carImages.clear();
     this.itemImages.clear();
@@ -94,9 +94,9 @@ export class RaceScene extends Phaser.Scene {
     const { minX, minY, maxX, maxY } = track.bounds;
     const margin = 2500;
     this.add
-      .tileSprite(minX - margin, minY - margin, maxX - minX + margin * 2, maxY - minY + margin * 2, groundTexture(this, track.spec))
+      .tileSprite(minX - margin, minY - margin, maxX - minX + margin * 2, maxY - minY + margin * 2, groundTexture(this, track.spec.theme))
       .setOrigin(0);
-    for (const image of addRoad(this, track, this.world.hills)) image.setDepth(1);
+    for (const image of addRoad(this, track, this.world.features)) image.setDepth(1);
   }
 
   private addItems(track: Track): void {
@@ -104,7 +104,7 @@ export class RaceScene extends Phaser.Scene {
     const scales: Partial<Record<Item['kind'], number>> = { oil: 0.95, hole: 0.85, tires: 0.9, rock: 0.95, decor: 0.85 };
     for (const item of this.world.items) {
       const flat = item.kind === 'hole' || item.kind === 'oil';
-      const key = `item-${item.kind === 'decor' ? track.spec.decor : item.kind}`;
+      const key = `item-${item.kind === 'decor' ? track.spec.theme.decor : item.kind}`;
       const image = this.add
         .image(item.x, item.y, key)
         .setScale((scales[item.kind] ?? 1) * item.size)
@@ -189,7 +189,7 @@ export class RaceScene extends Phaser.Scene {
       this.puffs.emitParticleAt(...at(-45), 1);
     }
     if (speed > 150 && Math.abs(player.offset) > 190) {
-      this.puffs.setParticleTint(Phaser.Display.Color.HexStringToColor(this.world.track.spec.groundSpot).color);
+      this.puffs.setParticleTint(Phaser.Display.Color.HexStringToColor(this.world.track.spec.theme.groundSpot).color);
       this.puffs.emitParticleAt(...at(60), 2);
     }
   }

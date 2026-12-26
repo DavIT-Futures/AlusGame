@@ -4,7 +4,7 @@ Gra, którą wymyśla Aluś. Pierwsza gra to Wyścigi: samochody 2D widziane z g
 
 - **Strona projektu:** https://davit-futures.github.io/AlusGame/
 - **Aplikacja na Androida:** [najnowszy plik APK](https://github.com/DavIT-Futures/AlusGame/releases/latest/download/AlusGame.apk)
-- **Wydawca:** [DavIT Futures](https://davit.com.pl)
+- **Autor:** Aluś
 
 ## Uruchomienie na komputerze
 
@@ -22,7 +22,9 @@ npm run dev
 - `src/scenes/`: ekrany: tytułowy, garaż, wyścig oraz liczniki z przyciskami.
 - `src/racing/cars.ts`: lista aut i ich cechy.
 - `src/racing/levels.ts`: poziomy trudności.
-- `src/racing/track.ts`: tory. Nowy tor to lista punktów, przez które biegnie droga.
+- `src/racing/track.ts`: trasy. Nowa trasa to lista punktów albo zakrętów z promieniem.
+- `src/racing/themes.ts`: krajobrazy, przyczepność i ciążenie.
+- `src/racing/features.ts`: skocznie, rowy, rampy i skrzyżowania, wyliczane z kształtu trasy.
 - `src/racing/world.ts`: zasady jazdy, przeszkody, rywale, paliwo i uszkodzenia.
 - `src/racing/textures.ts`: rysunki aut, drogi i przeszkód.
 - `src/ui.ts`: wspólne napisy i przyciski.

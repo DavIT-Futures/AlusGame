@@ -1,59 +1,89 @@
+import { THEMES, type Theme } from './themes';
+
 export interface Point {
   x: number;
   y: number;
 }
 
+/** Zakręt trasy: miejsce i promień. Między zakrętami droga jest prosta. */
+type Corner = readonly [x: number, y: number, radius: number];
+
 export interface TrackSpec {
   id: string;
   name: string;
-  /** Punkty zamkniętej pętli, przez które przechodzi środek drogi. Pierwszy to linia startu. */
-  points: readonly [number, number][];
-  /** Przyczepność nawierzchni (1 = asfalt, mniej = ślisko). */
-  grip: number;
-  ground: string;
-  groundSpot: string;
-  road: string;
-  line: string;
-  decor: 'tree' | 'cactus' | 'pine';
+  theme: Theme;
   seed: number;
+  /** Kręta trasa: punkty, przez które biegnie droga. Pierwszy to linia startu. */
+  points?: readonly [number, number][];
+  /** Trasa z prostych i łuków: kolejne zakręty. Start jest na odcinku między pierwszym a drugim. */
+  corners?: readonly Corner[];
+  /** W którym miejscu odcinka startowego stoi linia startu, od 0 do 1. */
+  start?: number;
 }
 
+const { laka, pustynia, zima, jesien, miasto, wulkan, ksiezyc } = THEMES;
+
+/** Lista tras. Nowa trasa to nowy wpis. Trasy mogą się przecinać. */
 export const TRACKS: readonly TrackSpec[] = [
   {
-    id: 'laka',
-    name: 'Łąka',
+    id: 'laka', name: 'Łąka', theme: laka, seed: 11,
     points: [[600, 2600], [600, 1400], [1000, 600], [2000, 400], [2900, 800], [3300, 1600], [4100, 2000], [4500, 2900], [3900, 3700], [2800, 3500], [1900, 3900], [1000, 3600]],
-    grip: 1,
-    ground: '#63b54a',
-    groundSpot: '#57a63f',
-    road: '#565b66',
-    line: '#f5f5f5',
-    decor: 'tree',
-    seed: 11,
   },
   {
-    id: 'pustynia',
-    name: 'Pustynia',
+    id: 'pustynia', name: 'Pustynia', theme: pustynia, seed: 23,
     points: [[500, 3000], [500, 1500], [1000, 500], [2200, 400], [2750, 1200], [2350, 2100], [2700, 2900], [3600, 2700], [4000, 1600], [4800, 900], [5600, 1600], [5500, 3200], [4600, 4200], [3000, 4300], [1200, 4200]],
-    grip: 0.85,
-    ground: '#e9c275',
-    groundSpot: '#deb363',
-    road: '#8a6f5a',
-    line: '#ffe9b8',
-    decor: 'cactus',
-    seed: 23,
   },
   {
-    id: 'zima',
-    name: 'Zima',
+    id: 'zima', name: 'Zima', theme: zima, seed: 37,
     points: [[600, 3200], [700, 2000], [500, 1000], [1200, 300], [2100, 800], [2300, 1900], [3100, 2400], [3800, 1700], [3600, 800], [4300, 200], [5200, 800], [5300, 2200], [4800, 3400], [3600, 3800], [2400, 3500], [1400, 4200]],
-    grip: 0.5,
-    ground: '#eaf3fb',
-    groundSpot: '#d9e8f5',
-    road: '#8fa6bd',
-    line: '#ffffff',
-    decor: 'pine',
-    seed: 37,
+  },
+  {
+    id: 'osemka', name: 'Ósemka', theme: miasto, seed: 41,
+    corners: [[500, 500, 550], [3500, 500, 550], [500, 3900, 550], [3500, 3900, 550]],
+  },
+  {
+    id: 'bumerang', name: 'Bumerang', theme: jesien, seed: 43,
+    corners: [[500, 3900, 450], [500, 500, 450], [1400, 500, 450], [1400, 2900, 600], [4700, 2900, 450], [4700, 3800, 450]],
+  },
+  {
+    id: 'agrafka', name: 'Agrafka', theme: jesien, seed: 47,
+    corners: [[500, 2900, 400], [500, 500, 400], [4300, 500, 400], [4300, 1300, 400], [1500, 1300, 400], [1500, 2100, 400], [4300, 2100, 400], [4300, 2900, 400]],
+  },
+  {
+    id: 'petla', name: 'Pętla', theme: laka, seed: 53,
+    corners: [[500, 3400, 500], [500, 600, 500], [3600, 600, 500], [3600, 2500, 450], [1800, 2500, 450], [1800, 1500, 450], [4900, 1500, 500], [4900, 3400, 500]],
+  },
+  {
+    id: 'ksiezyc', name: 'Księżyc', theme: ksiezyc, seed: 59,
+    corners: [[500, 3900, 600], [500, 500, 600], [5500, 500, 600], [5500, 3900, 600], [3000, 3000, 700]],
+  },
+  {
+    id: 'slimak', name: 'Ślimak', theme: laka, seed: 61,
+    corners: [[500, 3100, 500], [500, 500, 500], [4500, 500, 500], [4500, 3900, 500], [1300, 3900, 500], [1300, 1300, 500], [3700, 1300, 500], [3700, 3100, 500]],
+  },
+  {
+    id: 'lodowisko', name: 'Lodowisko', theme: zima, seed: 67,
+    corners: [[500, 2900, 650], [500, 500, 650], [2300, 500, 650], [2300, 2000, 500], [3700, 2000, 500], [3700, 500, 500], [5000, 500, 500], [5000, 3500, 650], [2300, 3500, 650]],
+  },
+  {
+    id: 'gwiazda', name: 'Gwiazda', theme: miasto, seed: 71,
+    corners: [[4052, 4661, 350], [513, 2089, 350], [4887, 2089, 350], [1348, 4661, 350], [2700, 500, 350]],
+  },
+  {
+    id: 'kanion', name: 'Kanion', theme: pustynia, seed: 73,
+    corners: [[600, 3800, 450], [600, 500, 450], [2300, 1500, 450], [4000, 500, 450], [4900, 1700, 350], [3300, 2500, 300], [4900, 3300, 350], [3800, 4200, 450], [2200, 3000, 500]],
+  },
+  {
+    id: 'zygzak', name: 'Zygzak', theme: wulkan, seed: 79,
+    corners: [[500, 3300, 400], [500, 500, 400], [1300, 500, 400], [1300, 2300, 400], [2100, 2300, 400], [2100, 500, 400], [2900, 500, 400], [2900, 2300, 400], [3700, 2300, 400], [3700, 500, 400], [4500, 500, 400], [4500, 3300, 400]],
+  },
+  {
+    id: 'precel', name: 'Precel', theme: ksiezyc, seed: 83, start: 0.75,
+    corners: [[500, 1300, 500], [3700, 1300, 500], [3700, 3700, 500], [1700, 3700, 500], [1700, 500, 500], [4900, 500, 500], [4900, 2500, 500], [500, 2500, 500]],
+  },
+  {
+    id: 'labirynt', name: 'Labirynt', theme: wulkan, seed: 89,
+    corners: [[500, 4100, 400], [500, 500, 400], [2500, 500, 400], [2500, 1300, 400], [1300, 1300, 400], [1300, 2100, 400], [5300, 2100, 500], [5300, 500, 500], [3500, 500, 500], [3500, 3300, 500], [1300, 3300, 400], [1300, 4100, 400]],
   },
 ];
 
@@ -68,7 +98,7 @@ export class Track {
   readonly bounds: { minX: number; minY: number; maxX: number; maxY: number };
 
   constructor(readonly spec: TrackSpec) {
-    const { points, total } = resample(smoothLoop(spec.points), STEP);
+    const { points, total } = resample(outline(spec), STEP);
     this.points = points;
     this.length = total;
     this.angles = points.map((_, i) => {
@@ -145,6 +175,38 @@ export class Track {
 
 export function angleDiff(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+function outline({ points, corners, start = 0.55 }: TrackSpec): Point[] {
+  if (points) return smoothLoop(points);
+  return roundedLoop(corners ?? [], start);
+}
+
+/** Wielokąt z zakrętami zaokrąglonymi do łuków. */
+function roundedLoop(corners: readonly Corner[], start: number): Point[] {
+  const n = corners.length;
+  const [first, second] = [corners[0]!, corners[1]!];
+  const result: Point[] = [
+    { x: first[0] + (second[0] - first[0]) * start, y: first[1] + (second[1] - first[1]) * start },
+  ];
+  for (let k = 1; k <= n; k++) {
+    const [px, py] = corners[(k + n - 1) % n]!;
+    const [x, y, radius] = corners[k % n]!;
+    const [nx, ny] = corners[(k + 1) % n]!;
+    const into = Math.atan2(y - py, x - px);
+    const turn = angleDiff(into, Math.atan2(ny - y, nx - x));
+    const cut = radius * Math.tan(Math.abs(turn) / 2);
+    const side = Math.sign(turn);
+    // Środek łuku leży po wewnętrznej stronie zakrętu.
+    const cx = x - Math.cos(into) * cut - Math.sin(into) * radius * side;
+    const cy = y - Math.sin(into) * cut + Math.cos(into) * radius * side;
+    const steps = Math.ceil(Math.abs(turn) * 16);
+    for (let i = 0; i <= steps; i++) {
+      const angle = into + (turn * i) / steps;
+      result.push({ x: cx + Math.sin(angle) * radius * side, y: cy - Math.cos(angle) * radius * side });
+    }
+  }
+  return result;
 }
 
 /** Krzywa Catmulla-Roma przez wszystkie punkty pętli. */
