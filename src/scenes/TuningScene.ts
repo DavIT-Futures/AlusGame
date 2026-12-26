@@ -34,8 +34,8 @@ export class TuningScene extends Phaser.Scene {
     addText(this, x, carY + 190, chosenModel().name, 72);
     this.addPaints(x, carY + 300 + spare * 0.1);
 
-    const rows = carY + 460 + spare * 0.2;
-    const rowHeight = 190 + (spare * 0.5) / UPGRADES.length;
+    const rows = carY + 445 + spare * 0.2;
+    const rowHeight = 158 + (spare * 0.5) / UPGRADES.length;
     UPGRADES.forEach((upgrade, i) => this.addUpgrade(x, rows + i * rowHeight, upgrade));
     restartOnResize(this);
   }
@@ -61,7 +61,7 @@ export class TuningScene extends Phaser.Scene {
   private addUpgrade(x: number, y: number, { id, name, effect }: (typeof UPGRADES)[number]): void {
     const level = progress.tuning[chosenModel().id]?.[id] ?? 0;
     const price = UPGRADE_PRICES[level];
-    this.add.graphics().fillStyle(COLORS.button, 0.85).fillRoundedRect(x - 510, y - 82, 1020, 164, 36);
+    this.add.graphics().fillStyle(COLORS.button, 0.85).fillRoundedRect(x - 510, y - 74, 1020, 148, 34);
     addText(this, x - 475, y - 28, name, 62, { color: COLORS.title }).setOrigin(0, 0.5);
     addText(this, x - 475, y + 38, effect, 38).setOrigin(0, 0.5);
     UPGRADE_PRICES.forEach((_, i) => {
@@ -75,7 +75,7 @@ export class TuningScene extends Phaser.Scene {
       return;
     }
     const enough = progress.coins >= price;
-    const button = addButton(this, x + 355, y, 280, String(price), () => this.buy(id, price), { height: 124, fontSize: 68, primary: enough });
+    const button = addButton(this, x + 355, y, 280, String(price), () => this.buy(id, price), { height: 116, fontSize: 66, primary: enough });
     button.add(this.add.image(-95, -2, 'item-coin').setScale(0.75));
     if (!enough) button.setAlpha(0.55);
   }

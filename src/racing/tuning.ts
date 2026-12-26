@@ -1,7 +1,7 @@
 import type { CarSpec } from './cars';
 
 /** Ulepszenia kupowane za monety. */
-export type UpgradeId = 'speed' | 'accel' | 'grip' | 'armor' | 'tank';
+export type UpgradeId = 'speed' | 'accel' | 'grip' | 'armor' | 'tank' | 'cooling';
 export type Tuning = Partial<Record<UpgradeId, number>>;
 
 export const UPGRADES: readonly { id: UpgradeId; name: string; effect: string; step: number }[] = [
@@ -10,6 +10,7 @@ export const UPGRADES: readonly { id: UpgradeId; name: string; effect: string; s
   { id: 'grip', name: 'Opony', effect: 'lepsza przyczepność', step: 0.09 },
   { id: 'armor', name: 'Pancerz', effect: 'mniej uszkodzeń', step: 0.25 },
   { id: 'tank', name: 'Bak', effect: 'więcej paliwa', step: 0.18 },
+  { id: 'cooling', name: 'Chłodnica', effect: 'silnik wolniej się grzeje', step: 0.25 },
 ];
 
 /** Cena pierwszego, drugiego i trzeciego poziomu. */

@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { heightAt, RAMP_LENGTH, slopeWidth, VERGE, type Features } from './features';
+import { heightAt, slopeWidth, VERGE, type Features } from './features';
 import { project, shade, TILT, toCss, toNumber, TURN, type ScreenPoint } from './iso';
 import { seededRandom } from './random';
 import { paint, type Ctx } from './textures';
@@ -108,7 +108,7 @@ function buildStrips(track: Track, features: Features): Strip[] {
       points: corners.map((c) => project(c.x, c.y, c.z)),
       color: toCss(shade(color, lightOn(corners, contrast))),
     });
-    const quad = (from: number, to: number, color: number) => polygon([spot(d, from), spot(next, from), spot(next, to), spot(d, to)], color, 1.5);
+    const quad = (from: number, to: number, color: number) => polygon([spot(d, from), spot(next, from), spot(next, to), spot(d, to)], color, 1.9);
 
     const middle = track.at(d + step / 2);
     const depth = project(middle.x, middle.y).y;
@@ -124,8 +124,6 @@ function buildStrips(track: Track, features: Features): Strip[] {
     slopes.push(strip(banks, depth));
 
     const shapes: Shape[] = [];
-    const jump = features.jumps.find((j) => j.power > 0.4 && d > j.distance - RAMP_LENGTH - step && d <= j.distance);
-    const ditch = features.ditches.some((x) => next > x.from && d < x.to);
     const bank = features.banks.find((b) => d > b.from && d < b.to);
     const crossing = near(d, features.crossings, half + 20);
 
@@ -138,18 +136,13 @@ function buildStrips(track: Track, features: Features): Strip[] {
     }
 
     const isStart = i < 3;
-    const cells = jump || isStart ? 12 : bank ? 10 : 6;
+    const cells = isStart ? 12 : bank ? 10 : 6;
     for (let k = 0; k < cells; k++) {
       const from = -half + (k * half * 2) / cells;
       const to = from + (half * 2) / cells;
       const center = (from + to) / 2;
       let color = road;
       if (isStart) color = (i + k) % 2 ? 0xffffff : 0x17181c;
-      else if (jump) {
-        // Ukośne pasy pokazują, w którą stronę się skacze. Pionowa ściana za krawędzią jest ciemna.
-        const isCliff = next > jump.distance;
-        color = isCliff ? 0x7a3d14 : Math.floor((d - Math.abs(center) * 0.7 + 4000) / 46) % 2 ? 0xf28c28 : 0xffe2a8;
-      } else if (ditch) color = 0x5a3f2e;
       else if (bank && center * bank.outer > half * 0.2) {
         const rib = Math.floor(d / 20) % 4 === 0;
         color = mix(road, 0xffb45a, 0.3 + 0.25 * ((center * bank.outer) / half));
@@ -158,7 +151,7 @@ function buildStrips(track: Track, features: Features): Strip[] {
       shapes.push(quad(from, to, color));
     }
 
-    if (!jump && !ditch && !isStart) {
+    if (!isStart) {
       // Koleiny i kamyki, a na asfalcie linia na środku.
       if (!surface.paved && !crossing) {
         for (const lane of [-0.5, 0.5]) shapes.push(quad(lane * half - 34, lane * half - 12, mix(road, toNumber(surface.rut), 0.22)), quad(lane * half + 12, lane * half + 34, mix(road, toNumber(surface.rut), 0.22)));

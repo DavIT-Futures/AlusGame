@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { version } from '../../package.json';
 import { PROJECT_URL } from '../links';
 import { chosenCar } from '../racing/progress';
@@ -122,7 +123,7 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({
       targets: lap,
       angle: Math.PI * 2,
-      duration: 3300,
+      duration: 3700,
       repeat: -1,
       onUpdate: () => {
         const { angle } = lap;
@@ -161,16 +162,17 @@ export class TitleScene extends Phaser.Scene {
   private addFooter(): void {
     const { width, height } = this.scale;
     const open = (url: string) => () => window.open(url, '_blank', 'noopener');
-    addButton(this, width / 2 - 245, height - 320, 460, 'Strona projektu', open(PROJECT_URL));
-    addButton(this, width / 2 + 245, height - 320, 460, 'Autor', () => this.scene.start('credits'));
+    addButton(this, width / 2 - 365, height - 320, 290, 'Opcje', () => this.scene.start('options'));
+    addButton(this, width / 2 - 55, height - 320, 290, 'Autor', () => this.scene.start('credits'));
+    addButton(this, width / 2 + 308, height - 320, 396, 'Strona projektu', open(PROJECT_URL), { fontSize: 46 });
 
     const update = this.registry.get('update') as Update | undefined;
     if (update) {
-      addButton(this, width / 2, height - 165, 950, `Jest nowa wersja ${update.version}! Dotknij`, update.apply);
+      addButton(this, width / 2, height - 165, 950, t('Jest nowa wersja {version}! Dotknij', { version: update.version }), update.apply);
       return;
     }
     this.add
-      .text(width / 2, height - 190, `Wersja ${version}`, {
+      .text(width / 2, height - 190, t('Wersja {version}', { version }), {
         fontFamily: FONT,
         fontSize: 48,
         fontStyle: 'bold',

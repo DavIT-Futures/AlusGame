@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { isCupOver, progress, save } from '../racing/progress';
 import { TRACKS } from '../racing/track';
 import { COLORS } from '../theme';
@@ -33,7 +34,7 @@ export class ModeScene extends Phaser.Scene {
       this,
       x,
       height * 0.64 + 165,
-      going ? `Jedziesz dalej: wyścig ${cup.race + 1} z ${TRACKS.length}` : `${TRACKS.length} wyścigów, od łatwych do trudnych`,
+      going ? t('Jedziesz dalej: wyścig {race} z {all}', { race: cup.race + 1, all: TRACKS.length }) : t('{all} wyścigów, od łatwych do trudnych', { all: TRACKS.length }),
       50,
     );
     restartOnResize(this);

@@ -1,12 +1,12 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { CAR_GROUPS, CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { buy, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
+import { buy, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
 import { addTurntable } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
-import { PACE } from '../racing/world';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, formatTime, onTap, restartOnResize, safeArea } from '../ui';
 
@@ -80,7 +80,7 @@ export class GarageScene extends Phaser.Scene {
     };
     this.addArrow(x - 420, top + 300, -1, change(-1));
     this.addArrow(x + 420, top + 300, 1, change(1));
-    addText(this, x, top + 545, `${model.name} (${inGroup.indexOf(model) + 1} z ${inGroup.length})`, 64);
+    addText(this, x, top + 545, t('{name} ({number} z {all})', { name: t(model.name), number: inGroup.indexOf(model) + 1, all: inGroup.length }), 64);
 
     const stats: [string, number][] = [
       ['Prędkość', (spec.speed - 550) / 500],
@@ -88,18 +88,19 @@ export class GarageScene extends Phaser.Scene {
       ['Przyczepność', spec.grip / 1.7],
       ['Wytrzymałość', spec.armor / 4],
       ['Bak paliwa', spec.tank / 2.4],
+      ['Chłodzenie', spec.cooling / 2.2],
       ['Poza asfaltem', spec.offroad],
     ];
     stats.forEach(([label, value], i) => {
-      const y = top + 605 + i * 40;
+      const y = top + 602 + i * 35;
       const left = owned ? x - 150 : x;
-      addText(this, left - 25, y, label, 38).setOrigin(1, 0.5);
+      addText(this, left - 25, y, label, 35).setOrigin(1, 0.5);
       this.add
         .graphics()
         .fillStyle(0x000000, 0.35)
-        .fillRoundedRect(left, y - 14, 320, 24, 12)
+        .fillRoundedRect(left, y - 12, 320, 21, 10)
         .fillStyle(COLORS.buttonBorder)
-        .fillRoundedRect(left, y - 14, Math.max(24, 320 * Math.min(1, value)), 24, 12);
+        .fillRoundedRect(left, y - 12, Math.max(24, 320 * Math.min(1, value)), 21, 10);
     });
     if (owned) addButton(this, x + 350, top + 705, 300, 'Tuning', () => this.scene.start('tuning'), { height: 150, fontSize: 64, primary: true });
   }
@@ -124,8 +125,8 @@ export class GarageScene extends Phaser.Scene {
   private addLevels(x: number, top: number): void {
     if (progress.mode === 'cup' && progress.cup) {
       const { race, points } = progress.cup;
-      addText(this, x, top + 70, `Mistrzostwa: wyścig ${race + 1} z ${TRACKS.length}`, 68, { color: COLORS.title });
-      addText(this, x, top + 165, `Masz ${points[0]} punktów. Poziom: ${chosenLevel().name}`, 48);
+      addText(this, x, top + 70, t('Mistrzostwa: wyścig {race} z {all}', { race: race + 1, all: TRACKS.length }), 68, { color: COLORS.title });
+      addText(this, x, top + 165, t('Masz {points} punktów. Poziom: {level}', { points: points[0]!, level: t(chosenLevel().name) }), 48);
       return;
     }
     LEVELS.forEach((level, i) => {
@@ -153,8 +154,8 @@ export class GarageScene extends Phaser.Scene {
       this.addArrow(x + 400, top + 160, 1, change(1));
     }
     const record = progress.best[recordKey()];
-    const parts = [`Trasa ${TRACKS.indexOf(spec) + 1} z ${TRACKS.length}`, spec.surface.name];
-    if (record) parts.push(`rekord ${formatTime(record / PACE)}`);
+    const parts = [t('Trasa {number} z {all}', { number: TRACKS.indexOf(spec) + 1, all: TRACKS.length }), t(spec.surface.name)];
+    if (record) parts.push(t('rekord {time}', { time: formatTime(clock(record)) }));
     addText(this, x, top + 365, parts.join(', '), 46);
   }
 
@@ -166,7 +167,7 @@ export class GarageScene extends Phaser.Scene {
     }
     const missing = spec.price - progress.coins;
     if (missing > 0) {
-      const button = addButton(this, x, y, 960, `Kosztuje ${spec.price}, brakuje ${missing} monet`, () => {}, { height: 180, fontSize: 56 });
+      const button = addButton(this, x, y, 960, t('Kosztuje {price}, brakuje {missing} monet', { price: spec.price, missing }), () => {}, { height: 180, fontSize: 56 });
       button.setAlpha(0.75);
       return;
     }
@@ -176,6 +177,6 @@ export class GarageScene extends Phaser.Scene {
       save();
       this.redraw();
     };
-    addButton(this, x, y, 800, `Kup za ${spec.price} monet`, unlock, { height: 180, fontSize: 72, primary: true });
+    addButton(this, x, y, 800, t('Kup za {price} monet', { price: spec.price }), unlock, { height: 180, fontSize: 72, primary: true });
   }
 }

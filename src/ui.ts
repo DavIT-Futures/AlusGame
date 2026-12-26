@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { t } from './i18n';
 import { COLORS, FONT } from './theme';
 
 interface ButtonOptions {
@@ -17,6 +18,7 @@ export function addBackground(scene: Phaser.Scene): void {
     .fillRect(0, 0, width, height);
 }
 
+/** Dodaje napis i sam go tłumaczy, jeśli jest w słowniku. */
 export function addText(
   scene: Phaser.Scene,
   x: number,
@@ -26,7 +28,7 @@ export function addText(
   style: Phaser.Types.GameObjects.Text.TextStyle = {},
 ): Phaser.GameObjects.Text {
   return scene.add
-    .text(x, y, text, { fontFamily: FONT, fontSize, fontStyle: 'bold', color: COLORS.text, align: 'center', ...style })
+    .text(x, y, t(text), { fontFamily: FONT, fontSize, fontStyle: 'bold', color: COLORS.text, align: 'center', ...style })
     .setOrigin(0.5);
 }
 

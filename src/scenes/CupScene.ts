@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { RIVALS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { chosenCar, chosenTrack, CUP_POINTS, cupPlace, cupPrize, isCupOver, progress, startCup, type Cup } from '../racing/progress';
@@ -36,7 +37,7 @@ export class CupScene extends Phaser.Scene {
 
   private addLevels(x: number): void {
     const { height } = this.scale;
-    addText(this, x, height * 0.24, `${TRACKS.length} wyścigów po kolei.\nZa miejsca dostajesz ${CUP_POINTS.join(', ')} punktów.`, 54);
+    addText(this, x, height * 0.24, t('{all} wyścigów po kolei.\nZa miejsca dostajesz {points} punktów.', { all: TRACKS.length, points: CUP_POINTS.join(', ') }), 54);
     addText(this, x, height * 0.38, 'Wybierz poziom', 76, { color: COLORS.title });
     LEVELS.forEach((level, i) => {
       const y = height * 0.48 + i * 260;
@@ -53,7 +54,7 @@ export class CupScene extends Phaser.Scene {
     const { height } = this.scale;
     const over = isCupOver(cup);
     const place = cupPlace(cup);
-    const headline = over ? (place === 1 ? 'Jesteś mistrzem!' : `Koniec! ${place}. miejsce`) : `Po ${cup.race} z ${TRACKS.length} wyścigów`;
+    const headline = over ? (place === 1 ? 'Jesteś mistrzem!' : t('Koniec! {place}. miejsce', { place })) : t('Po {race} z {all} wyścigów', { race: cup.race, all: TRACKS.length });
     addText(this, x, height * 0.2, headline, over ? 100 : 70, { color: over ? COLORS.title : COLORS.text });
 
     const rows = [chosenCar(), ...RIVALS]
@@ -82,7 +83,7 @@ export class CupScene extends Phaser.Scene {
       return;
     }
     const next = chosenTrack();
-    addText(this, x, y, `Teraz: ${next.name} (${next.surface.name})`, 58);
+    addText(this, x, y, t('Teraz: {track} ({surface})', { track: t(next.name), surface: t(next.surface.name) }), 58);
     addButton(this, x, y + 170, 820, 'Dalej', () => this.scene.start('garage'), main);
     addButton(this, x, y + 350, 620, 'Zacznij od nowa', restart, { height: 120 });
   }

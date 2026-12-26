@@ -3,8 +3,18 @@ import { LEVELS, type Level } from './levels';
 import { TRACKS } from './track';
 import { tuned, type Tuning } from './tuning';
 
+/** Ustawienia z ekranu opcji. */
+export interface Settings {
+  language: 'pl' | 'en';
+  units: 'kmh' | 'mph';
+  tempo: 'slow' | 'normal' | 'fast';
+}
+
+/** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
+const TEMPO: Record<Settings['tempo'], number> = { slow: 0.95, normal: 1.17, fast: 1.4 };
+
 /** Monety, kupione auta, wybory i rekordy, zapamiętane w telefonie. */
-interface Progress {
+interface Progress extends Settings {
   coins: number;
   owned: string[];
   car: string;
@@ -39,6 +49,7 @@ function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
     mode: 'single', cup: null, tuning: {}, paint: {}, planes: 0,
+    language: 'pl', units: 'kmh', tempo: 'normal',
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
@@ -100,6 +111,12 @@ export function cupPlace(cup: Cup): number {
 export function cupPrize(cup: Cup): number {
   return Math.round([200, 120, 60, 30][cupPlace(cup) - 1]! * find(LEVELS, cup.level).reward);
 }
+export const tempo = () => TEMPO[progress.tempo];
+/** Czas na zegarze przy normalnym tempie. Dzięki temu rekordy z różnych temp można porównać. */
+export const clock = (time: number) => time / TEMPO.normal;
+/** Prędkość do pokazania na liczniku, w wybranych jednostkach. */
+export const shownSpeed = (speed: number) => Math.round(speed * (progress.units === 'mph' ? 0.155 : 0.25));
+
 export const recordKey = () => `${chosenTrack().id}/${chosenLevel().id}`;
 
 export function buy(car: CarSpec): boolean {

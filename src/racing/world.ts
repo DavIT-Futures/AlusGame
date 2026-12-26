@@ -1,5 +1,5 @@
 import { RIVALS, type CarSpec } from './cars';
-import { findFeatures, flight, GRAVITY, heightAt, type Bank, type Features } from './features';
+import { findFeatures, GRAVITY, heightAt, type Bank, type Features } from './features';
 import type { Level } from './levels';
 import { handling } from './surfaces';
 import { angleDiff, type Track } from './track';
@@ -9,8 +9,10 @@ import { angleDiff, type Track } from './track';
 export const LAPS = 3;
 const STEP = 1 / 60;
 const COUNTDOWN = 3;
-/** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
-export const PACE = 1.3;
+/** Auto bliżej ziemi niż tyle pikseli wciąż ma przyczepność. */
+const TOUCH = 6;
+/** Od takiej temperatury silnik jest gorący, a przy 100 się przegrzewa. */
+export const HOT = 75;
 /** Auto to dwa koła zderzeniowe: z przodu i z tyłu. */
 const CIRCLE_OFFSET = 32;
 const CIRCLE_RADIUS = 35;
@@ -46,7 +48,10 @@ export interface Car {
   /** Wysokość auta i ziemi pod nim. W powietrzu te dwie się różnią. */
   z: number;
   ground: number;
+  /** Koła są w powietrzu. */
   flying: boolean;
+  /** Czy ten lot jest na tyle wysoki, że gra już go ogłosiła. */
+  jumped: boolean;
   vz: number;
   steer: number;
   fuel: number;
@@ -57,7 +62,9 @@ export interface Car {
   slipUntil: number;
   lostSince: number | null;
   stuckSince: number | null;
-  inDitch: boolean;
+  /** Temperatura silnika od 0 do 100. Przegrzany jedzie wolno, aż ostygnie. */
+  heat: number;
+  overheated: boolean;
   finishedAt: number | null;
   lane: number;
   touching: Set<Item>;
@@ -75,7 +82,7 @@ export interface Place {
 
 export type Ending = 'finish' | 'fuel' | 'crash';
 export type WorldEvent =
-  | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap'; x: number; y: number }
+  | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat'; x: number; y: number }
   | { type: 'hit'; x: number; y: number; power: number }
   | { type: 'item'; x: number; y: number; item: Item }
   | { type: 'end'; x: number; y: number; ending: Ending };
@@ -204,16 +211,16 @@ export class World {
     const { spec } = car;
     const isPlayer = car === this.player;
     const oldAngle = car.angle;
-    let cos = Math.cos(oldAngle);
-    let sin = Math.sin(oldAngle);
+    const cos = Math.cos(oldAngle);
+    const sin = Math.sin(oldAngle);
     let forward = car.vx * cos + car.vy * sin;
     let sideways = -car.vx * sin + car.vy * cos;
 
     car.steer += (controls.steer - car.steer) * Math.min(1, STEP * 9);
 
     if (car.flying) {
-      car.z += car.vz * STEP;
-      car.vz -= GRAVITY * this.track.spec.theme.gravity * STEP;
+      // W powietrzu silnik szybko stygnie.
+      car.heat = Math.max(0, car.heat - 20 * STEP);
     } else {
       // Pod górę auto zwalnia, a z górki się rozpędza.
       const slope = (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
@@ -224,8 +231,9 @@ export class World {
       // Mocno uszkodzone auto jedzie wolniej.
       const condition = car.health > 40 ? 1 : 0.8 + car.health / 200;
       const surface = handling(this.track.spec.surface, spec);
-      const top = spec.speed * surface.speed * condition * (onRoad ? 1 : spec.offroad);
+      const top = spec.speed * surface.speed * condition * (car.overheated ? 0.55 : 1) * (onRoad ? 1 : spec.offroad);
 
+      if (isPlayer) this.warm(car, controls, forward / top);
       if (controls.gas && hasFuel) {
         if (forward < top) forward = Math.min(top, forward + spec.accel * surface.accel * (1.15 - 0.75 * Math.max(0, forward / top)) * STEP);
         if (isPlayer) car.fuel = Math.max(0, car.fuel - (100 / (this.level.fuelSeconds * spec.tank)) * STEP);
@@ -238,20 +246,11 @@ export class World {
       }
       if (forward > top) forward = Math.max(top, forward - (onRoad ? 300 : 1300) * STEP);
 
-      const bank = onRoad ? this.bankAt(car.progress) : null;
-      const grip = 7.5 * spec.grip * surface.grip * (bank ? 1.6 : 1) * (slipping ? 0.12 : 1);
+      const grip = 7.5 * spec.grip * surface.grip * (slipping ? 0.12 : 1);
       sideways *= Math.exp(-grip * STEP);
 
       const turning = Math.min(1, Math.abs(forward) / 260) * Math.sign(forward);
       car.angle += car.steer * turning * 2.5 * Math.sqrt(spec.grip) * STEP;
-      // Pochylony zakręt sam prowadzi auto, więc można go przejechać z pełną prędkością.
-      if (bank && forward > 0) {
-        const curve = this.track.bend(car.progress - 60, car.progress + 60) / 120;
-        const guided = curve * forward * 0.6 * STEP;
-        car.angle += guided;
-        cos = Math.cos(oldAngle + guided);
-        sin = Math.sin(oldAngle + guided);
-      }
       if (slipping) car.angle += Math.sin(this.time * 13) * 2.2 * STEP;
     }
 
@@ -261,6 +260,22 @@ export class World {
     car.y += car.vy * STEP;
     this.trackProgress(car);
     this.rescue(car, controls);
+  }
+
+  /** Silnik grzeje się od jazdy z pełną prędkością, a stygnie przy hamowaniu i w zakrętach. */
+  private warm(car: Car, controls: Controls, load: number): void {
+    const before = car.heat;
+    if (controls.brake) car.heat -= 40 * STEP;
+    else if (car.overheated) car.heat -= 16 * STEP;
+    else if (load > 0.8) car.heat += (100 / (this.level.heatSeconds * car.spec.cooling)) * STEP;
+    else car.heat -= 5 * STEP;
+    car.heat = Math.max(0, Math.min(100, car.heat));
+    if (car.heat <= 45) car.overheated = false;
+    if (car.overheated || car.heat <= before) return;
+    if (car.heat >= 100) {
+      car.overheated = true;
+      this.emit('overheat', car);
+    } else if (car.heat >= HOT && before < HOT) this.emit('hot', car);
   }
 
   /** Kto dodaje gazu i stoi, bo o coś się zaparł, wraca na środek drogi. */
@@ -279,18 +294,44 @@ export class World {
     return heightAt(this.track, this.features, car.progress + along, car.offset + across);
   }
 
-  /** Trzyma auto na ziemi, a gdy ziemia nagle opada, puszcza je w powietrze. */
-  private followGround(car: Car): void {
-    car.ground = this.heightAt(car);
-    if (!car.flying && car.z - car.ground > 8) {
-      car.flying = true;
-      car.vz = 0;
+  /** Auto jedzie po ziemi, a gdy ona opada szybciej, niż auto spada, odrywa się i leci. */
+  private followGround(car: Car, previousGround: number): void {
+    const climb = (car.ground - previousGround) / STEP;
+    const fall = car.vz - GRAVITY * this.track.spec.theme.gravity * STEP;
+    const z = car.z + fall * STEP;
+    if (z > car.ground) {
+      car.z = z;
+      car.vz = fall;
+    } else {
+      if (car.flying && car === this.player && climb - car.vz > 190) this.emit('land', car);
+      car.z = car.ground;
+      car.vz = Math.max(-600, Math.min(600, climb));
     }
-    if (car.flying && car.z > car.ground) return;
-    if (car.flying && car === this.player && car.vz < -150) this.emit('land', car);
-    car.flying = false;
-    car.vz = 0;
-    car.z = car.ground;
+    car.flying = car.z - car.ground > TOUCH;
+    if (!car.flying) car.jumped = false;
+    else if (!car.jumped && car.z - car.ground > 26) {
+      car.jumped = true;
+      if (car === this.player) this.emit('jump', car);
+    }
+  }
+
+  /** Kto wjedzie na górną krawędź rampy, wyskakuje w górę jak na deskorolce i ląduje z powrotem na drodze. */
+  private launch(car: Car): void {
+    const bank = this.bankAt(car.progress);
+    const { half, theme } = this.track.spec;
+    const speed = Math.hypot(car.vx, car.vy);
+    if (!bank || car.flying || speed < 260 || Math.abs(car.offset) > half + 15 || car.offset * bank.outer < half * 0.8) return;
+    const road = this.track.angleAt(car.progress);
+    const along = car.vx * Math.cos(road) + car.vy * Math.sin(road);
+    const outward = (car.vy * Math.cos(road) - car.vx * Math.sin(road)) * bank.outer;
+    if (outward < 40) return;
+    const gravity = GRAVITY * theme.gravity;
+    car.vz = 230 * Math.sqrt(theme.gravity) + speed * 0.38;
+    // Droga w tym czasie skręca, więc lot jest lekko do środka zakrętu. Kierunek auta się nie zmienia.
+    const curve = Math.abs(this.track.bend(car.progress, car.progress + 200)) / 200;
+    const inward = Math.min(speed * 0.6, 30 + (along * along * curve * car.vz) / gravity) * bank.outer;
+    car.vx = along * Math.cos(road) + inward * Math.sin(road);
+    car.vy = along * Math.sin(road) - inward * Math.cos(road);
   }
 
   private bankAt(progress: number): Bank | null {
@@ -306,31 +347,10 @@ export class World {
     car.progress = place.distance;
     car.offset = place.offset;
 
-    if (!car.flying) {
-      const here = ((car.progress % length) + length) % length;
-      const was = here - (car.progress - previous);
-      const speed = Math.hypot(car.vx, car.vy);
-      const onRoad = Math.abs(car.offset) < this.track.spec.half;
-      const passed = (d: number) => onRoad && was < d && here >= d;
-      const jump = this.features.jumps.find((j) => passed(j.distance));
-      if (jump && speed > 220) {
-        car.flying = true;
-        car.vz = speed * jump.power;
-        if (car === this.player) this.emit('jump', car);
-      }
-      // Kto nie doskoczył, wpada do rowu i traci prędkość.
-      const ditch = this.features.ditches.find((d) => onRoad && here > d.from && here < d.to);
-      if (!ditch) car.inDitch = false;
-      else if (!car.inDitch) {
-        car.inDitch = true;
-        car.vx *= 0.5;
-        car.vy *= 0.5;
-        this.damage(car, 6);
-        if (car === this.player) this.events.push({ type: 'hit', x: car.x, y: car.y, power: 200 });
-      }
-    }
-
-    this.followGround(car);
+    const previousGround = car.ground;
+    car.ground = this.heightAt(car);
+    this.launch(car);
+    this.followGround(car, previousGround);
 
     const lap = Math.floor(car.progress / length);
     if (car === this.player && lap > Math.floor(previous / length) && lap > 0 && lap < LAPS) this.emit('lap', car);
@@ -344,7 +364,7 @@ export class World {
 
   private respawn(car: Car): void {
     const spot = this.track.at(car.progress);
-    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, offset: 0, lostSince: null, stuckSince: null });
+    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, jumped: false, offset: 0, lostSince: null, stuckSince: null });
     car.angle = this.track.angleAt(car.progress);
     car.ground = this.heightAt(car);
     car.z = car.ground;
@@ -360,7 +380,7 @@ export class World {
     const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
     const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
     const pace = car === this.player ? 1 : this.level.rivalPace * this.rubberBand(car);
-    const wanted = car.spec.speed * handling(this.track.spec.surface, car.spec).speed * pace * (1 - Math.min(0.4, bend * (this.bankAt(car.progress + 200) ? 0.08 : 0.25)));
+    const wanted = car.spec.speed * handling(this.track.spec.surface, car.spec).speed * pace * (1 - Math.min(0.4, bend * 0.25));
     return {
       steer: Math.max(-1, Math.min(1, turn * 3)),
       gas: speed < wanted,
@@ -518,7 +538,7 @@ export class World {
     if (this.ending) this.events.push({ type: 'end', x: car.x, y: car.y, ending: this.ending });
   }
 
-  private emit(type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap', car: Car): void {
+  private emit(type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat', car: Car): void {
     this.events.push({ type, x: car.x, y: car.y });
   }
 
@@ -526,22 +546,22 @@ export class World {
     const spot = this.track.at(progress, offset);
     const angle = this.track.angleAt(progress);
     return {
-      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, vz: 0, steer: 0,
-      fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, inDitch: false, finishedAt: null,
+      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, vz: 0, steer: 0,
+      fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, heat: 0, overheated: false, finishedAt: null,
       lane: offset, touching: new Set(), before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };
   }
 
   private placeItems(): void {
     const { length } = this.track;
-    const { jumps, crossings, banks } = this.features;
+    const { hills, crossings, banks } = this.features;
     const lane = () => this.lanes[Math.floor(this.random() * this.lanes.length)]!;
-    const taken = (d: number) =>
-      jumps.some((jump) => d > jump.distance - 260 && d < jump.distance + flight(this.track, jump) + 170) ||
-      crossings.some((crossing) => Math.abs(d - crossing) < this.track.spec.half + 155);
+    const taken = (d: number) => crossings.some((crossing) => Math.abs(d - crossing) < this.track.spec.half + 155);
 
-    for (const jump of jumps) {
-      for (const k of [0.3, 0.5, 0.7]) this.addItem('coin', jump.distance + flight(this.track, jump) * k, 0);
+    // Na szczytach największych pagórków czekają monety.
+    for (const { from, to } of hills) {
+      if (to - from < 600) continue;
+      for (const k of [0.44, 0.52, 0.6]) this.addItem('coin', from + (to - from) * k, 0);
     }
     // Monety przy wysokiej krawędzi zachęcają do jazdy po rampie.
     for (const { from, to, outer } of banks) {

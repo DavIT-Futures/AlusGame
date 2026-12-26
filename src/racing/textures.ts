@@ -109,6 +109,14 @@ export function itemTextures(scene: Phaser.Scene): void {
       box(ctx, '#2a9d5c', -5, end * 31 - 11, 10, 22);
     }
   });
+  paint(scene, 'item-heat', 110, 120, (ctx) => {
+    disc(ctx, 'rgba(255,255,255,0.35)', 55, 60, 54);
+    disc(ctx, '#2456c9', 55, 60, 42);
+    box(ctx, '#ffffff', 45, 26, 20, 52, 10);
+    disc(ctx, '#ffffff', 55, 80, 16);
+    box(ctx, '#ff4d4d', 51, 44, 8, 34, 4);
+    disc(ctx, '#ff4d4d', 55, 80, 11);
+  });
   paint(scene, 'item-coin', 90, 90, (ctx) => {
     disc(ctx, '#c98a00', 45, 45, 38);
     disc(ctx, '#ffc933', 45, 43, 36);

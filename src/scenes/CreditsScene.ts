@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { version } from '../../package.json';
 import { addTurntable } from '../racing/carView';
 import { chosenCar } from '../racing/progress';
@@ -21,7 +22,7 @@ export class CreditsScene extends Phaser.Scene {
       ['Autor', 52, COLORS.text],
       ['Aluś', 110, COLORS.title],
       ['Pomysł na grę', 52, COLORS.text],
-      [`Wersja ${version}`, 48, COLORS.text],
+      [t('Wersja {version}', { version }), 48, COLORS.text],
     ];
     let y = height * 0.53;
     for (const [text, size, color] of lines) {

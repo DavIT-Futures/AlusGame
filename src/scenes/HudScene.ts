@@ -1,8 +1,9 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
-import { progress } from '../racing/progress';
-import { LAPS, PACE } from '../racing/world';
+import { clock, progress, shownSpeed } from '../racing/progress';
+import { HOT, LAPS } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
@@ -17,12 +18,14 @@ export class HudScene extends Phaser.Scene {
   private place!: Phaser.GameObjects.Text;
   private lap!: Phaser.GameObjects.Text;
   private coins!: Phaser.GameObjects.Text;
+  private speed!: Phaser.GameObjects.Text;
   private message!: Phaser.GameObjects.Text;
   private bars!: Phaser.GameObjects.Graphics;
   private map!: Phaser.GameObjects.Graphics;
   private mapSpot = { x: 0, y: 0, scale: 1 };
   private top = 0;
   private goUntil = 0;
+  private hotUntil = 0;
 
   constructor() {
     super('hud');
@@ -31,6 +34,7 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.race = this.scene.get('race') as RaceScene;
     this.pedals = [];
+    this.hotUntil = 0;
     this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
     const area = safeArea(this);
     this.top = area.top + 24;
@@ -55,9 +59,10 @@ export class HudScene extends Phaser.Scene {
     const { world } = this.race;
     this.readControls();
 
-    this.place.setText(`${world.place}. miejsce`);
-    this.lap.setText(`Okrążenie ${world.lap}/${LAPS}`);
+    this.place.setText(t('{place}. miejsce', { place: world.place }));
+    this.lap.setText(t('Okrążenie {lap}/{all}', { lap: world.lap, all: LAPS }));
     this.coins.setText(String(world.coins));
+    this.speed.setText(String(shownSpeed(Math.hypot(world.player.vx, world.player.vy))));
     this.drawBars();
     this.drawMap();
     if (!this.race.result) this.showMessage();
@@ -65,16 +70,19 @@ export class HudScene extends Phaser.Scene {
 
   private addGauges(): void {
     const { width } = this.scale;
-    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top, 600, 262, 36);
+    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top, 600, 342, 36);
     this.place = addText(this, 50, this.top + 46, '', 60, { color: COLORS.title }).setOrigin(0, 0.5);
     this.lap = addText(this, 595, this.top + 48, '', 44).setOrigin(1, 0.5);
     this.add.image(68, this.top + 124, 'item-fuel').setScale(0.58);
     this.add.image(68, this.top + 204, 'item-repair').setScale(0.58);
+    this.add.image(68, this.top + 284, 'item-heat').setScale(0.58);
     this.bars = this.add.graphics();
 
-    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top + 280, 190, 84, 30);
-    this.add.image(66, this.top + 322, 'item-coin').setScale(0.62);
-    this.coins = addText(this, 108, this.top + 325, '0', 52, { color: COLORS.title }).setOrigin(0, 0.5);
+    this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(20, this.top + 358, 190, 96, 30).fillRoundedRect(226, this.top + 358, 394, 96, 30);
+    this.add.image(66, this.top + 406, 'item-coin').setScale(0.62);
+    this.coins = addText(this, 108, this.top + 409, '0', 52, { color: COLORS.title }).setOrigin(0, 0.5);
+    this.speed = addText(this, 440, this.top + 410, '0', 84, { color: COLORS.title }).setOrigin(1, 0.5);
+    addText(this, 460, this.top + 418, progress.units === 'mph' ? 'mph' : 'km/h', 52).setOrigin(0, 0.5);
 
     // Mapka jest obrócona tak samo jak widok z gry.
     const outline = this.race.world.track.points.map((p) => project(p.x, p.y));
@@ -88,8 +96,13 @@ export class HudScene extends Phaser.Scene {
     this.message = addText(this, width / 2, this.scale.height * 0.33, '', 150, { color: COLORS.title, stroke: COLORS.titleOutline, strokeThickness: 26 });
   }
 
+  /** Ostrzeżenie o gorącym silniku widać tylko przez chwilę. */
+  warnAboutHeat(): void {
+    this.hotUntil = this.race.world.time + 1.6;
+  }
+
   private drawBars(): void {
-    const { fuel, health } = this.race.world.player;
+    const { fuel, health, heat, overheated } = this.race.world.player;
     this.bars.clear();
     [fuel, health].forEach((value, i) => {
       const y = this.top + 108 + i * 80;
@@ -100,6 +113,13 @@ export class HudScene extends Phaser.Scene {
       const color = blink ? 0xffffff : low ? 0xff5a5a : value < 50 ? 0xffb347 : 0x5fd068;
       if (value > 0) this.bars.fillStyle(color).fillRoundedRect(115, y, Math.max(36, 4.8 * value), 36, 18);
     });
+    // Temperatura działa odwrotnie: im dłuższy pasek, tym gorzej.
+    const y = this.top + 268;
+    const isHot = overheated || heat >= HOT;
+    const blink = isHot && Math.floor(this.time.now / 200) % 2 === 0;
+    this.bars.fillStyle(0x000000, 0.5).fillRoundedRect(115, y, 480, 36, 18);
+    const color = blink ? 0xffffff : isHot ? 0xff5a5a : heat > 45 ? 0xffb347 : 0x58b7f0;
+    if (heat > 1) this.bars.fillStyle(color).fillRoundedRect(115, y, Math.max(36, 4.8 * heat), 36, 18);
   }
 
   private drawMap(): void {
@@ -131,8 +151,10 @@ export class HudScene extends Phaser.Scene {
     else if (wrongWay) text = 'Zawróć!';
     else if (player.fuel <= 0) text = 'Brak paliwa!';
     else if (player.lostSince !== null) text = 'Wróć na drogę!';
-    this.message.setText(text);
-    this.message.setFontSize(text.length > 10 ? 110 : text.length === 1 ? 300 : 150);
+    else if (player.overheated) text = 'Silnik przegrzany!';
+    else if (time < this.hotUntil) text = 'Gorący silnik!\nPrzyhamuj';
+    this.message.setText(t(text));
+    this.message.setFontSize(text.length > 10 ? 105 : text.length === 1 ? 300 : 150);
   }
 
   private addPedals(bottom: number): void {
@@ -220,10 +242,10 @@ export class HudScene extends Phaser.Scene {
 
   private addResult({ ending, place, time, coins, record }: RaceResult): void {
     const finished = ending === 'finish';
-    const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : `${place}. miejsce!`;
+    const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : t('{place}. miejsce!', { place });
     const { x, top } = this.addPanel(title, 920);
     const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry,\nzanim skończy się paliwo.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
-    const details = finished ? `Czas: ${formatTime(time / PACE)}${record ? '\nNowy rekord!' : ''}` : hint;
+    const details = finished ? t('Czas: {time}', { time: formatTime(clock(time)) }) + (record ? `\n${t('Nowy rekord!')}` : '') : hint;
     addText(this, x, top + 275, details, 56);
     this.add.image(x - 60, top + 430, 'item-coin');
     addText(this, x + 5, top + 433, `+${coins}`, 76, { color: COLORS.title }).setOrigin(0, 0.5);

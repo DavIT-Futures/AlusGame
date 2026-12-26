@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup } from '../racing/progress';
+import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
@@ -8,8 +8,9 @@ import { project, TILT } from '../racing/iso';
 import { addRoad } from '../racing/road';
 import { groundTexture, itemTextures, moundTexture } from '../racing/textures';
 import { Track, type Point } from '../racing/track';
-import { PACE, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
+import { World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
+import type { HudScene } from './HudScene';
 
 const ZOOM = 0.92;
 /** Środek obrazu, trochę wyżej niż środek ekranu, bo na dole są przyciski. */
@@ -100,7 +101,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    const events = this.world.update((delta / 1000) * PACE, this.controls);
+    const events = this.world.update((delta / 1000) * tempo(), this.controls);
     for (const event of events) this.react(event);
     if (this.world.racing) sound.engine(Math.hypot(this.world.player.vx, this.world.player.vy));
     this.addSmoke();
@@ -195,7 +196,7 @@ export class RaceScene extends Phaser.Scene {
 
     const seen = world.seen(car);
     const climb = seen.z - image.z;
-    const usual = speed * PACE * seconds * 0.8 + 3;
+    const usual = speed * tempo() * seconds * 0.8 + 3;
     if (!car.flying && Math.abs(climb) > usual) image.jolt -= climb - Math.sign(climb) * usual;
     image.jolt *= Math.exp(-seconds * 16);
     image.z = seen.z;
@@ -256,6 +257,11 @@ export class RaceScene extends Phaser.Scene {
       const spot = project(player.x - Math.cos(player.angle) * back, player.y - Math.sin(player.angle) * back, player.z + 14);
       return [spot.x, spot.y] as const;
     };
+    if (player.overheated) {
+      // Para spod maski.
+      this.puffs.setParticleTint(0xffffff);
+      this.puffs.emitParticleAt(...at(-50), 3);
+    }
     if (player.health < 40) {
       this.puffs.setParticleTint(player.health < 20 ? 0x222222 : 0x777777);
       this.puffs.emitParticleAt(...at(-45), 1);
@@ -283,6 +289,13 @@ export class RaceScene extends Phaser.Scene {
       case 'jump':
         sound.jump();
         this.popText(spot.x, spot.y, 'Hop!', '#ffffff');
+        break;
+      case 'hot':
+        sound.beep();
+        (this.scene.get('hud') as HudScene).warnAboutHeat();
+        break;
+      case 'overheat':
+        sound.lose();
         break;
       case 'land':
         sound.bump();
