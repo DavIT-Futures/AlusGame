@@ -222,7 +222,13 @@ export class HudScene extends Phaser.Scene {
     addText(this, x, top + 275, details, 56);
     this.add.image(x - 60, top + 430, 'item-coin');
     addText(this, x + 5, top + 433, `+${coins}`, 76, { color: COLORS.title }).setOrigin(0, 0.5);
-    addButton(this, x, top + 600, 760, 'Jeszcze raz', () => this.race.scene.restart(), { height: 160, fontSize: 76, primary: true });
+    const main = { height: 160, fontSize: 76, primary: true };
+    if (finished && progress.mode === 'cup') {
+      // W mistrzostwach ukończony wyścig już się liczy, więc nie da się go powtórzyć.
+      addButton(this, x, top + 660, 760, 'Tabela', () => this.race.scene.start('cup'), main);
+      return;
+    }
+    addButton(this, x, top + 600, 760, 'Jeszcze raz', () => this.race.scene.restart(), main);
     addButton(this, x, top + 780, 760, 'Garaż', () => this.race.scene.start('garage'));
   }
 }

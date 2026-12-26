@@ -33,7 +33,7 @@ export class GarageScene extends Phaser.Scene {
     const gap = Math.min(70, free / 5);
     let y = area.top + (free - gap * 4) / 2;
 
-    addButton(this, x - 400, y + 85, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
+    addButton(this, x - 400, y + 85, 220, 'Wróć', () => this.scene.start(progress.mode === 'cup' ? 'cup' : 'mode'), { height: 110 });
     addText(this, x, y + 90, 'Garaż', 100, { color: COLORS.title });
     this.addCoins(x + 400, y + 88);
 
@@ -78,10 +78,11 @@ export class GarageScene extends Phaser.Scene {
       ['Trzyma się drogi', best((c) => c.grip)],
       ['Wytrzymałość', best((c) => c.armor)],
       ['Bak paliwa', best((c) => c.tank)],
+      ['Poza asfaltem', best((c) => c.offroad)],
     ];
     stats.forEach(([label, value], i) => {
-      const y = top + 605 + i * 56;
-      addText(this, x - 40, y, label, 44).setOrigin(1, 0.5);
+      const y = top + 598 + i * 49;
+      addText(this, x - 40, y, label, 42).setOrigin(1, 0.5);
       this.add
         .graphics()
         .fillStyle(0x000000, 0.35)
@@ -109,6 +110,12 @@ export class GarageScene extends Phaser.Scene {
   }
 
   private addLevels(x: number, top: number): void {
+    if (progress.mode === 'cup' && progress.cup) {
+      const { race, points } = progress.cup;
+      addText(this, x, top + 70, `Mistrzostwa: wyścig ${race + 1} z ${TRACKS.length}`, 68, { color: COLORS.title });
+      addText(this, x, top + 165, `Masz ${points[0]} punktów. Poziom: ${chosenLevel().name}`, 48);
+      return;
+    }
     LEVELS.forEach((level, i) => {
       const choose = () => {
         progress.level = level.id;
@@ -122,17 +129,21 @@ export class GarageScene extends Phaser.Scene {
 
   private addTracks(x: number, top: number): void {
     const spec = chosenTrack();
-    addTrackCard(this, x, top + 160, 460, spec, true, () => this.scene.start('tracks'));
+    const single = progress.mode === 'single';
+    addTrackCard(this, x, top + 160, 460, spec, true, () => single && this.scene.start('tracks'));
     const change = (step: number) => () => {
       progress.track = TRACKS[(TRACKS.indexOf(spec) + step + TRACKS.length) % TRACKS.length]!.id;
       save();
       this.redraw();
     };
-    this.addArrow(x - 400, top + 160, -1, change(-1));
-    this.addArrow(x + 400, top + 160, 1, change(1));
+    if (single) {
+      this.addArrow(x - 400, top + 160, -1, change(-1));
+      this.addArrow(x + 400, top + 160, 1, change(1));
+    }
     const record = progress.best[recordKey()];
-    const number = `Trasa ${TRACKS.indexOf(spec) + 1} z ${TRACKS.length}`;
-    addText(this, x, top + 365, `${number}. ${record ? `Rekord: ${formatTime(record)}` : 'Jeszcze bez rekordu'}`, 46);
+    const parts = [`Trasa ${TRACKS.indexOf(spec) + 1} z ${TRACKS.length}`, spec.surface.name];
+    if (record) parts.push(`rekord ${formatTime(record)}`);
+    addText(this, x, top + 365, parts.join(', '), 46);
   }
 
   private addStart(x: number, y: number): void {

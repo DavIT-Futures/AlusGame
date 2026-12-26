@@ -1,9 +1,10 @@
 import * as Phaser from 'phaser';
-import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save } from '../racing/progress';
+import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup } from '../racing/progress';
+import { seededRandom } from '../racing/random';
 import { sound } from '../racing/sound';
 import { addRoad, CAR_TEXTURE_LENGTH, carTexture, groundTexture, itemTextures } from '../racing/textures';
 import { Track, type Point } from '../racing/track';
-import { seededRandom, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
+import { World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
 
 const CAR_SCALE = 136 / CAR_TEXTURE_LENGTH;
@@ -16,6 +17,8 @@ const LOOK_AHEAD = { x: 330, y: 480 };
 const MAX_SKIDS = 900;
 /** Od takiej prędkości poślizgu w bok opony zostawiają ślad. */
 const SKID_SPEED = 85;
+
+const color = (css: string) => Phaser.Display.Color.HexStringToColor(css).color;
 
 export interface RaceResult {
   ending: 'finish' | 'fuel' | 'crash';
@@ -168,7 +171,7 @@ export class RaceScene extends Phaser.Scene {
   private addSkid(from: Point, to: Point): void {
     let skid = this.skids[this.nextSkid];
     if (!skid) {
-      skid = this.add.image(0, 0, '__WHITE').setTint(0x15151a).setAlpha(0.38).setDepth(1.5);
+      skid = this.add.image(0, 0, '__WHITE').setTint(color(this.world.track.spec.surface.rut)).setAlpha(0.38).setDepth(1.5);
       this.skids[this.nextSkid] = skid;
     }
     this.nextSkid = (this.nextSkid + 1) % MAX_SKIDS;
@@ -188,8 +191,14 @@ export class RaceScene extends Phaser.Scene {
       this.puffs.setParticleTint(player.health < 20 ? 0x222222 : 0x777777);
       this.puffs.emitParticleAt(...at(-45), 1);
     }
-    if (speed > 150 && Math.abs(player.offset) > 190) {
-      this.puffs.setParticleTint(Phaser.Display.Color.HexStringToColor(this.world.track.spec.theme.groundSpot).color);
+    const { surface, half } = this.world.track.spec;
+    const offRoad = Math.abs(player.offset) > half + 15;
+    if (speed > 300 && !offRoad && surface.dust) {
+      this.puffs.setParticleTint(color(surface.dust));
+      this.puffs.emitParticleAt(...at(60), 1);
+    }
+    if (speed > 150 && offRoad) {
+      this.puffs.setParticleTint(color(this.world.track.spec.theme.groundSpot));
       this.puffs.emitParticleAt(...at(60), 2);
     }
   }
@@ -262,6 +271,7 @@ export class RaceScene extends Phaser.Scene {
     // Zebrane monety zostają także po przegranej.
     progress.coins += prize + coins;
     save();
+    if (finished && progress.mode === 'cup') scoreCup(this.world.ranking().map((car) => this.world.cars.indexOf(car)));
 
     if (finished && place === 1) sound.win();
     else sound.lose();

@@ -1,8 +1,10 @@
 import '@fontsource/baloo-2/700.css';
 import * as Phaser from 'phaser';
 import { CreditsScene } from './scenes/CreditsScene';
+import { CupScene } from './scenes/CupScene';
 import { GarageScene } from './scenes/GarageScene';
 import { HudScene } from './scenes/HudScene';
+import { ModeScene } from './scenes/ModeScene';
 import { RaceScene } from './scenes/RaceScene';
 import { TitleScene } from './scenes/TitleScene';
 import { TracksScene } from './scenes/TracksScene';
@@ -18,7 +20,7 @@ function start(): void {
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
     // Kierowanie i hamulec to kilka palców naraz.
     input: { activePointers: 4 },
-    scene: [TitleScene, CreditsScene, GarageScene, TracksScene, RaceScene, HudScene],
+    scene: [TitleScene, CreditsScene, ModeScene, CupScene, GarageScene, TracksScene, RaceScene, HudScene],
   });
   watchForUpdates((update) => game.registry.set('update', update));
 }

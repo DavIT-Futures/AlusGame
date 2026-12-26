@@ -1,7 +1,8 @@
 import { RIVALS, type CarSpec } from './cars';
 import { findFeatures, flight, GRAVITY, type Bank, type Features } from './features';
 import type { Level } from './levels';
-import { angleDiff, ROAD_HALF, type Track } from './track';
+import { handling } from './surfaces';
+import { angleDiff, type Track } from './track';
 
 /** Cała symulacja wyścigu, bez rysowania. Ekran wyścigu tylko pokazuje to, co tu się dzieje. */
 
@@ -69,7 +70,6 @@ const ITEM_RADIUS: Record<ItemKind, number> = {
   cone: 26, tires: 40, rock: 44, hole: 44, oil: 62, fuel: 48, repair: 48, coin: 44, decor: 46,
 };
 const SOLID: ReadonlySet<ItemKind> = new Set(['tires', 'rock', 'decor']);
-const LANES = [-105, 0, 105];
 
 export class World {
   time = -COUNTDOWN;
@@ -78,6 +78,8 @@ export class World {
   readonly cars: Car[];
   readonly items: Item[] = [];
   readonly features: Features;
+  /** Trzy pasy, po których jeżdżą rywale i na których leżą przedmioty. */
+  private readonly lanes: readonly number[];
   coins = 0;
   ending: Ending | null = null;
   private events: WorldEvent[] = [];
@@ -94,6 +96,8 @@ export class World {
     this.player = this.placeCar(playerSpec, -140 - RIVALS.length * 170, 80);
     this.cars = [this.player, ...this.rivals];
     this.features = findFeatures(track);
+    const lane = track.spec.half * 0.6;
+    this.lanes = [-lane, 0, lane];
     this.placeItems();
     this.placeDecor();
   }
@@ -114,6 +118,11 @@ export class World {
         : rival.finishedAt !== null || rival.progress > mine.progress,
     );
     return ahead.length + 1;
+  }
+
+  /** Auta w kolejności od pierwszego miejsca. */
+  ranking(): Car[] {
+    return [...this.cars].sort((a, b) => (a.finishedAt ?? 1e9) - (b.finishedAt ?? 1e9) || b.progress - a.progress);
   }
 
   /** Czy gracz jedzie pod prąd. */
@@ -180,14 +189,15 @@ export class World {
       }
     } else {
       const slipping = this.time < car.slipUntil;
-      const onRoad = Math.abs(car.offset) < ROAD_HALF + 15;
+      const onRoad = Math.abs(car.offset) < this.track.spec.half + 15;
       const hasFuel = car.fuel > 0;
       // Mocno uszkodzone auto jedzie wolniej.
       const condition = car.health > 40 ? 1 : 0.8 + car.health / 200;
-      const top = spec.speed * condition * (onRoad ? 1 : spec.offroad);
+      const surface = handling(this.track.spec.surface, spec);
+      const top = spec.speed * surface.speed * condition * (onRoad ? 1 : spec.offroad);
 
       if (controls.gas && hasFuel) {
-        if (forward < top) forward = Math.min(top, forward + spec.accel * (1.15 - 0.75 * Math.max(0, forward / top)) * STEP);
+        if (forward < top) forward = Math.min(top, forward + spec.accel * surface.accel * (1.15 - 0.75 * Math.max(0, forward / top)) * STEP);
         if (isPlayer) car.fuel = Math.max(0, car.fuel - (100 / (this.level.fuelSeconds * spec.tank)) * STEP);
       } else if (!controls.brake) {
         forward -= Math.sign(forward) * Math.min(Math.abs(forward), (hasFuel ? 200 : 120) * STEP);
@@ -199,7 +209,7 @@ export class World {
       if (forward > top) forward = Math.max(top, forward - (onRoad ? 300 : 1300) * STEP);
 
       const bank = onRoad ? this.bankAt(car.progress) : null;
-      const grip = 7.5 * spec.grip * this.track.spec.theme.grip * (bank ? 1.6 : 1) * (slipping ? 0.12 : 1);
+      const grip = 7.5 * spec.grip * surface.grip * (bank ? 1.6 : 1) * (slipping ? 0.12 : 1);
       sideways *= Math.exp(-grip * STEP);
 
       const turning = Math.min(1, Math.abs(forward) / 260) * Math.sign(forward);
@@ -248,7 +258,7 @@ export class World {
       const here = ((car.progress % length) + length) % length;
       const was = here - (car.progress - previous);
       const speed = Math.hypot(car.vx, car.vy);
-      const onRoad = Math.abs(car.offset) < ROAD_HALF;
+      const onRoad = Math.abs(car.offset) < this.track.spec.half;
       const passed = (d: number) => onRoad && was < d && here >= d;
       const jump = this.features.jumps.find((j) => passed(j.distance));
       if (jump && speed > 220) {
@@ -272,7 +282,7 @@ export class World {
     if (car.progress >= LAPS * length && car.finishedAt === null) car.finishedAt = this.time;
 
     // Kto zgubi drogę, wraca na nią po chwili.
-    if (Math.abs(car.offset) < 480) car.lostSince = null;
+    if (Math.abs(car.offset) < this.track.spec.half + 305) car.lostSince = null;
     else if (car.lostSince === null) car.lostSince = this.time;
     else if (this.time - car.lostSince > 1.2) this.respawn(car);
   }
@@ -292,7 +302,7 @@ export class World {
     const turn = angleDiff(car.angle, Math.atan2(target.y - car.y, target.x - car.x));
     const bend = Math.abs(this.track.bend(car.progress + 60, car.progress + 520));
     const pace = car === this.player ? 1 : this.level.rivalPace * this.rubberBand(car);
-    const wanted = car.spec.speed * pace * (1 - Math.min(0.4, bend * (this.bankAt(car.progress + 200) ? 0.08 : 0.25)));
+    const wanted = car.spec.speed * handling(this.track.spec.surface, car.spec).speed * pace * (1 - Math.min(0.4, bend * (this.bankAt(car.progress + 200) ? 0.08 : 0.25)));
     return {
       steer: Math.max(-1, Math.min(1, turn * 3)),
       gas: speed < wanted,
@@ -325,7 +335,7 @@ export class World {
       }
       return sum;
     };
-    car.lane = [car.lane, ...LANES].reduce((best, lane) => (cost(lane) < cost(best) ? lane : best));
+    car.lane = [car.lane, ...this.lanes].reduce((best, lane) => (cost(lane) < cost(best) ? lane : best));
   }
 
   private collideCars(a: Car, b: Car): void {
@@ -466,17 +476,17 @@ export class World {
   private placeItems(): void {
     const { length } = this.track;
     const { jumps, crossings, banks } = this.features;
-    const lane = () => LANES[Math.floor(this.random() * LANES.length)]!;
+    const lane = () => this.lanes[Math.floor(this.random() * this.lanes.length)]!;
     const taken = (d: number) =>
       jumps.some((jump) => d > jump.distance - 260 && d < jump.distance + flight(this.track, jump) + 170) ||
-      crossings.some((crossing) => Math.abs(d - crossing) < 330);
+      crossings.some((crossing) => Math.abs(d - crossing) < this.track.spec.half + 155);
 
     for (const jump of jumps) {
       for (const k of [0.3, 0.5, 0.7]) this.addItem('coin', jump.distance + flight(this.track, jump) * k, 0);
     }
     // Monety przy wysokiej krawędzi zachęcają do jazdy po rampie.
     for (const { from, to, outer } of banks) {
-      for (let d = from + 100; d < to - 60; d += 170) this.addItem('coin', d, outer * 115);
+      for (let d = from + 100; d < to - 60; d += 170) this.addItem('coin', d, outer * this.track.spec.half * 0.66);
     }
     // Kanistry i klucze są rozłożone równo, a na długich trasach jest ich więcej, żeby zawsze dało się dojechać.
     const supply = (kind: ItemKind, count: number, shift: number) => {
@@ -496,13 +506,13 @@ export class World {
       const bank = banks.find(({ from, to }) => d > from - 150 && d < to + 60);
       if (bank) {
         // Na rampie górą jedzie się po monety, a dołem trzeba ominąć dołek.
-        this.addItem('hole', d, bank.outer * -105);
+        this.addItem('hole', d, bank.outer * this.track.spec.half * -0.6);
         continue;
       }
       if (this.items.some((item) => Math.abs(item.distance - d) < 130)) continue;
       const spot = lane();
       this.addItem(obstacles[turn++ % obstacles.length]!, d, spot);
-      if (this.random() < 0.4) this.addItem('coin', d, spot === 0 ? LANES[this.random() < 0.5 ? 0 : 2]! : -spot);
+      if (this.random() < 0.4) this.addItem('coin', d, spot === 0 ? this.lanes[this.random() < 0.5 ? 0 : 2]! : -spot);
     }
   }
 
@@ -517,7 +527,7 @@ export class World {
     for (let i = 0; i < 260; i++) {
       const x = between(minX - 900, maxX + 900);
       const y = between(minY - 900, maxY + 900);
-      if (this.track.distanceToRoad(x, y) < ROAD_HALF + 130) continue;
+      if (this.track.distanceToRoad(x, y) < this.track.spec.half + 130) continue;
       const size = between(0.8, 1.3);
       this.items.push({ kind: 'decor', x, y, radius: ITEM_RADIUS.decor * size, distance: 0, offset: 0, hiddenUntil: -Infinity, size });
     }
@@ -528,15 +538,4 @@ function circles(car: Car): { x: number; y: number }[] {
   const dx = Math.cos(car.angle) * CIRCLE_OFFSET;
   const dy = Math.sin(car.angle) * CIRCLE_OFFSET;
   return [{ x: car.x + dx, y: car.y + dy }, { x: car.x - dx, y: car.y - dy }];
-}
-
-/** Losowość z ziarnem: ten sam tor ma zawsze te same przeszkody, więc można się go nauczyć. */
-export function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }

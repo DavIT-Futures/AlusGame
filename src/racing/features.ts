@@ -52,7 +52,8 @@ export function findFeatures(track: Track): Features {
     // Wybicie musi być już na prostej, inaczej auto wylatuje z zakrętu w bok.
     banks.every((bank) => bank.to < from || bank.from > from + 230) &&
     jumps.every((jump) => to < jump.distance - 250 || from > jump.distance + flight(track, jump) + 250);
-  const nearCrossing = (from: number, to: number) => crossings.some((c) => c > from - 260 && c < to + 260);
+  const { half } = track.spec;
+  const nearCrossing = (from: number, to: number) => crossings.some((c) => c > from - half - 85 && c < to + half + 85);
 
   // Nad skrzyżowaniem się skacze, ale tylko na jednej z dwóch dróg.
   const seen: number[] = [];
@@ -60,7 +61,7 @@ export function findFeatures(track: Track): Features {
     const here = track.at(crossing);
     const isSecond = seen.some((other) => Math.hypot(track.at(other).x - here.x, track.at(other).y - here.y) < 200);
     if (isSecond) continue;
-    const jump = { distance: crossing - 270, power: BIG };
+    const jump = { distance: crossing - half - 95, power: BIG };
     if (!isFree(jump.distance - 200, jump.distance + flight(track, jump) + 60)) continue;
     seen.push(crossing);
     jumps.push(jump);

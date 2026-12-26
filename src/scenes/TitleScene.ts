@@ -1,8 +1,10 @@
 import * as Phaser from 'phaser';
 import { version } from '../../package.json';
 import { PROJECT_URL } from '../links';
+import { chosenCar } from '../racing/progress';
+import { carTexture } from '../racing/textures';
 import { COLORS, FONT } from '../theme';
-import { addBackground, addButton } from '../ui';
+import { addBackground, addButton, addText } from '../ui';
 import { confirmStarted, type Update } from '../updates';
 
 /** Ekran tytułowy z wyborem gier. */
@@ -19,6 +21,7 @@ export class TitleScene extends Phaser.Scene {
     this.drawBackground();
     this.addTitle();
     this.addMascot();
+    this.addCar();
     this.addFooter();
     this.addFireworks();
 
@@ -77,7 +80,7 @@ export class TitleScene extends Phaser.Scene {
       .setScale(0);
     this.tweens.add({ targets: title, scale: 1, duration: 700, ease: 'Back.easeOut' });
 
-    addButton(this, width / 2, height * 0.17 + 240, 640, 'Wyścigi', () => this.scene.start('garage'), {
+    addButton(this, width / 2, height * 0.17 + 240, 640, 'Wyścigi', () => this.scene.start('mode'), {
       height: 180,
       fontSize: 92,
       primary: true,
@@ -87,7 +90,7 @@ export class TitleScene extends Phaser.Scene {
   private addMascot(): void {
     const { width, height } = this.scale;
     const ground = height - 510;
-    const mascot = this.add.image(width / 2, ground, 'mascot').setOrigin(0.5, 1).setInteractive();
+    const mascot = this.add.image(width / 2, ground, 'mascot').setOrigin(0.5, 1).setDepth(1).setInteractive();
 
     this.tweens.add({
       targets: mascot,
@@ -113,27 +116,95 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  /** Dotknięcie nieba albo wzgórz wystrzeliwuje fajerwerk. Pierwszy startuje sam na powitanie. */
-  private addFireworks(): void {
+  /** Autko z garażu jeździ po rondzie dookoła maskotki. */
+  private addCar(): void {
     const { width, height } = this.scale;
+    const center = { x: width / 2, y: height - 530 };
+    const radius = 400;
+    // Spłaszczenie koła daje wrażenie, że droga leży na ziemi.
+    const flat = 0.27;
     this.add
-      .text(width / 2, height * 0.17 + 385, 'Dotknij nieba!', {
-        fontFamily: FONT,
-        fontSize: 52,
-        fontStyle: 'bold',
-        color: COLORS.title,
-      })
-      .setOrigin(0.5);
+      .graphics({ x: center.x, y: center.y })
+      .setScale(1, flat)
+      .lineStyle(170, 0x565b66)
+      .strokeCircle(0, 0, radius)
+      .lineStyle(8, 0xffffff, 0.5)
+      .strokeCircle(0, 0, radius);
 
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, targets: unknown[]) => {
-      if (targets.length === 0) this.launchFirework(pointer.worldX, pointer.worldY);
+    const car = this.add.image(0, 0, carTexture(this, chosenCar())).setScale(0.62);
+    const holder = this.add.container(center.x, center.y, [car]).setScale(1, 0.5);
+    const lap = { angle: 0 };
+    this.tweens.add({
+      targets: lap,
+      angle: Math.PI * 2,
+      duration: 5200,
+      repeat: -1,
+      onUpdate: () => {
+        const { angle } = lap;
+        car.setPosition(Math.cos(angle) * radius, (Math.sin(angle) * radius * flat) / 0.5).setRotation(angle + Math.PI);
+        // Z tyłu ronda auto chowa się za maskotką.
+        holder.setDepth(Math.sin(angle) > 0 ? 2 : 0.5);
+      },
     });
-    this.time.delayedCall(900, () => this.launchFirework(width * 0.75, height * 0.4));
   }
 
-  private launchFirework(x: number, y: number): void {
-    const sparks = 28;
+  /** Po dotknięciu nieba startuje z ziemi rakieta i tam wybucha. Co jakiś czas startują też same. */
+  private addFireworks(): void {
+    const { width, height } = this.scale;
+    addText(this, width / 2, height * 0.17 + 385, 'Dotknij nieba!', 52, { color: COLORS.title });
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, targets: unknown[]) => {
+      if (targets.length === 0) this.launchRocket(pointer.worldX, Math.min(pointer.worldY, height * 0.6));
+    });
+    const launch = () => {
+      const side = Phaser.Math.RND.sign();
+      this.launchRocket(width / 2 + side * Phaser.Math.Between(180, 440), height * Phaser.Math.FloatBetween(0.06, 0.45));
+    };
+    this.time.delayedCall(700, launch);
+    this.time.addEvent({ delay: 2600, loop: true, callback: launch });
+  }
+
+  private launchRocket(x: number, y: number): void {
+    const { width, height } = this.scale;
+    const start = { x: x + (width / 2 - x) * 0.25, y: height - 560 };
     const color = Phaser.Utils.Array.GetRandom(COLORS.fireworks);
+    const body = this.add
+      .graphics()
+      .fillStyle(0xffb347)
+      .fillTriangle(-11, 34, 11, 34, 0, 74)
+      .fillStyle(color)
+      .fillTriangle(-26, 38, 26, 38, 0, 0)
+      .fillStyle(0xffffff)
+      .fillRoundedRect(-13, -34, 26, 70, 8)
+      .fillStyle(color)
+      .fillTriangle(-17, -30, 17, -30, 0, -66);
+    const rocket = this.add
+      .container(start.x, start.y, [body])
+      .setDepth(0.4)
+      .setRotation(Math.atan2(y - start.y, x - start.x) + Math.PI / 2);
+
+    let nextSmoke = 0;
+    this.tweens.add({
+      targets: rocket,
+      x,
+      y,
+      duration: 500 + (start.y - y) * 0.45,
+      ease: 'Sine.easeIn',
+      onUpdate: () => {
+        if (this.time.now < nextSmoke) return;
+        nextSmoke = this.time.now + 35;
+        const smoke = this.add.circle(rocket.x, rocket.y + 60, 13, 0xffd9a0, 0.8).setDepth(0.3);
+        this.tweens.add({ targets: smoke, alpha: 0, scale: 2, duration: 600, onComplete: () => smoke.destroy() });
+      },
+      onComplete: () => {
+        rocket.destroy();
+        this.explode(x, y, color);
+      },
+    });
+  }
+
+  private explode(x: number, y: number, color: number): void {
+    const sparks = 28;
     for (let i = 0; i < sparks; i++) {
       const angle = (i / sparks) * Math.PI * 2;
       const distance = Phaser.Math.Between(140, 300);

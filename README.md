@@ -23,7 +23,9 @@ npm run dev
 - `src/racing/cars.ts`: lista aut i ich cechy.
 - `src/racing/levels.ts`: poziomy trudności.
 - `src/racing/track.ts`: trasy. Nowa trasa to lista punktów albo zakrętów z promieniem.
-- `src/racing/themes.ts`: krajobrazy, przyczepność i ciążenie.
+- `src/racing/themes.ts`: krajobrazy i ciążenie.
+- `src/racing/surfaces.ts`: nawierzchnie i to, jak zmieniają jazdę.
+- `src/racing/progress.ts`: monety, rekordy i mistrzostwa.
 - `src/racing/features.ts`: skocznie, rowy, rampy i skrzyżowania, wyliczane z kształtu trasy.
 - `src/racing/world.ts`: zasady jazdy, przeszkody, rywale, paliwo i uszkodzenia.
 - `src/racing/textures.ts`: rysunki aut, drogi i przeszkód.

@@ -16,7 +16,9 @@ export function addTrackCard(
   onPress: () => void,
 ): void {
   const color = (css: string) => Phaser.Display.Color.HexStringToColor(css);
-  const { ground, road, line } = spec.theme;
+  const { ground } = spec.theme;
+  const { road } = spec.surface;
+  const isDark = color(ground).v < 0.5;
   const card = scene.add
     .graphics()
     .fillStyle(color(ground).color)
@@ -35,11 +37,13 @@ export function addTrackCard(
           (p.y - (bounds.minY + bounds.maxY) / 2) * scale - 34,
         ),
     );
-  card.lineStyle(16, color(road).color).strokePoints(outline, true, true);
-  card.lineStyle(3, color(line).color, 0.8).strokePoints(outline, true, true);
+  // Szersza droga ma grubszą kreskę. Obwódka odcina ją od podobnego tła.
+  const thickness = Math.max(8, spec.half / 14);
+  card.lineStyle(thickness + 7, isDark ? 0xffffff : COLORS.skyTop, 0.55).strokePoints(outline, true, true);
+  card.lineStyle(thickness, color(road).color).strokePoints(outline, true, true);
 
-  const isDark = color(ground).v < 0.5;
   const name = addText(scene, 0, 110, spec.name, 48, { color: isDark ? COLORS.text : COLORS.titleOutline });
+  name.setScale(Math.min(1, (width - 24) / name.width));
   const button = scene.add.container(x, y, [card, name]).setSize(width, HEIGHT).setInteractive();
   onTap(button, onPress);
 }

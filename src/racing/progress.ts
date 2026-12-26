@@ -1,5 +1,5 @@
 import { CARS, type CarSpec } from './cars';
-import { LEVELS } from './levels';
+import { LEVELS, type Level } from './levels';
 import { TRACKS } from './track';
 
 /** Monety, kupione auta, wybory i rekordy, zapamiętane w telefonie. */
@@ -12,13 +12,27 @@ interface Progress {
   /** Najlepszy czas w sekundach dla pary „tor/poziom”. */
   best: Record<string, number>;
   muted: boolean;
+  mode: 'single' | 'cup';
+  cup: Cup | null;
 }
+
+/** Trwające lub skończone mistrzostwa: wszystkie trasy po kolei. */
+export interface Cup {
+  level: string;
+  /** Ile wyścigów już się odbyło. */
+  race: number;
+  /** Punkty: najpierw gracz, potem rywale w kolejności z listy RIVALS. */
+  points: number[];
+}
+
+export const CUP_POINTS = [10, 6, 3, 1];
 
 const KEY = 'alusgame.wyscigi';
 
 function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
+    mode: 'single', cup: null,
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
@@ -44,8 +58,36 @@ export const chosenCar = () => {
   const car = find(CARS, progress.car);
   return isOwned(car) ? car : CARS[0]!;
 };
-export const chosenLevel = () => find(LEVELS, progress.level);
-export const chosenTrack = () => find(TRACKS, progress.track);
+const activeCup = () => (progress.mode === 'cup' ? progress.cup : null);
+export const chosenLevel = () => find(LEVELS, activeCup()?.level ?? progress.level);
+export const chosenTrack = () => {
+  const cup = activeCup();
+  return cup ? TRACKS[Math.min(cup.race, TRACKS.length - 1)]! : find(TRACKS, progress.track);
+};
+export const isCupOver = (cup: Cup) => cup.race >= TRACKS.length;
+
+export function startCup(level: Level): void {
+  progress.cup = { level: level.id, race: 0, points: [0, 0, 0, 0] };
+  save();
+}
+
+/** Dopisuje punkty po wyścigu. Kolejność to numery aut: 0 to gracz, dalej rywale. */
+export function scoreCup(ranking: readonly number[]): void {
+  const { cup } = progress;
+  if (!cup || isCupOver(cup)) return;
+  ranking.forEach((car, place) => (cup.points[car]! += CUP_POINTS[place] ?? 0));
+  cup.race++;
+  if (isCupOver(cup)) progress.coins += cupPrize(cup);
+  save();
+}
+
+export function cupPlace(cup: Cup): number {
+  return cup.points.filter((points) => points > cup.points[0]!).length + 1;
+}
+
+export function cupPrize(cup: Cup): number {
+  return Math.round([200, 120, 60, 30][cupPlace(cup) - 1]! * find(LEVELS, cup.level).reward);
+}
 export const recordKey = () => `${chosenTrack().id}/${chosenLevel().id}`;
 
 export function buy(car: CarSpec): boolean {

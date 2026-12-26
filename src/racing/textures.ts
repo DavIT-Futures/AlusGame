@@ -1,7 +1,8 @@
 import * as Phaser from 'phaser';
 import type { CarSpec } from './cars';
 import type { Bank, Features } from './features';
-import { ROAD_HALF, type Track } from './track';
+import type { Point, Track } from './track';
+import { seededRandom } from './random';
 import type { Theme } from './themes';
 
 /** Cała grafika wyścigów jest rysowana kodem, bez plików z obrazkami. */
@@ -232,6 +233,19 @@ export function itemTextures(scene: Phaser.Scene): void {
   });
   crown('item-tree', ['#2f7d32', '#3f9a3f', '#5cb850', '#e63946']);
   crown('item-autumn', ['#a8431a', '#d2601a', '#f0922b', '#ffd166']);
+  paint(scene, 'item-palm', 180, 180, (ctx) => {
+    ctx.translate(90, 90);
+    for (let k = 0; k < 8; k++) {
+      ctx.rotate(Math.PI / 4);
+      shape(ctx, k % 2 ? '#2f9a4f' : '#3fb562', [[0, -7], [30, -20], [62, -15], [86, 4], [58, 13], [28, 14], [0, 7]]);
+      box(ctx, '#26803f', 4, -2, 66, 3, 1);
+    }
+    for (const [x, y] of [[-8, -4], [8, -4], [0, 9]] as const) disc(ctx, '#7a4a22', x, y, 9);
+  });
+  paint(scene, 'item-hay', 180, 180, (ctx) => {
+    disc(ctx, 'rgba(0,0,0,0.22)', 98, 98, 70);
+    for (const [color, r] of [['#c98f2a', 70], ['#e8b84a', 63], ['#cf9a34', 46], ['#e8b84a', 40], ['#cf9a34', 24], ['#f3cd6b', 18]] as const) disc(ctx, color, 90, 90, r);
+  });
   paint(scene, 'item-crater', 180, 180, (ctx) => {
     disc(ctx, '#c9cdd9', 90, 90, 74);
     disc(ctx, '#6f7486', 90, 90, 60);
@@ -319,7 +333,7 @@ export function addRoad(scene: Phaser.Scene, track: Track, features: Features): 
   path.closePath();
 
   const { minX, minY, maxX, maxY } = track.bounds;
-  const margin = ROAD_HALF + 60;
+  const margin = track.spec.half + 60;
   const images: Phaser.GameObjects.Image[] = [];
   for (let x = minX - margin; x < maxX + margin; x += CHUNK) {
     for (let y = minY - margin; y < maxY + margin; y += CHUNK) {
@@ -331,7 +345,7 @@ export function addRoad(scene: Phaser.Scene, track: Track, features: Features): 
       const key = paint(scene, `${prefix}${Math.round(x)}-${Math.round(y)}`, size, size, (ctx) => {
         ctx.scale(RESOLUTION, RESOLUTION);
         ctx.translate(-x, -y);
-        drawRoad(ctx, track, path, features);
+        drawRoad(ctx, track, path, features, { x, y });
       });
       images.push(scene.add.image(x, y, key).setOrigin(0).setScale(1 / RESOLUTION));
     }
@@ -339,8 +353,8 @@ export function addRoad(scene: Phaser.Scene, track: Track, features: Features): 
   return images;
 }
 
-function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks }: Features): void {
-  const { theme } = track.spec;
+function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks }: Features, chunk: Point): void {
+  const { theme, surface, half } = track.spec;
   const stroke = (color: string, width: number, dash: number[] = []) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -348,23 +362,33 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks 
     ctx.stroke(path);
   };
   ctx.lineJoin = 'round';
-  stroke(theme.groundSpot, ROAD_HALF * 2 + 76);
-  stroke('#ffffff', ROAD_HALF * 2 + 36);
-  stroke('#e63946', ROAD_HALF * 2 + 36, [60, 60]);
-  stroke(theme.road, ROAD_HALF * 2);
-  stroke('rgba(255,255,255,0.05)', ROAD_HALF);
+  const width = half * 2;
+  stroke(theme.groundSpot, width + 76);
+  if (surface.paved) {
+    stroke('#ffffff', width + 36);
+    stroke('#e63946', width + 36, [60, 60]);
+  } else {
+    // Nierówne pobocze: ciemniejszy brzeg z grudkami.
+    stroke(surface.edge, width + 20);
+    ctx.lineCap = 'round';
+    stroke(surface.edge, width + 38, [14, 58]);
+    ctx.lineCap = 'butt';
+  }
+  stroke(surface.road, width);
+  if (surface.paved) stroke('rgba(255,255,255,0.05)', half);
   ctx.setLineDash([]);
+  drawSpecks(ctx, track, chunk);
   for (const bank of banks) drawBank(ctx, track, bank);
-  stroke(theme.line, 10, [70, 60]);
+  if (surface.paved) stroke('#f5f5f5', 10, [70, 60]);
   ctx.setLineDash([]);
 
   // Linia startu i mety w szachownicę.
   onTrack(ctx, track, 0, () => {
-    const cell = (ROAD_HALF * 2) / 10;
+    const cell = (half * 2) / 10;
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 10; col++) {
         ctx.fillStyle = (row + col) % 2 ? '#ffffff' : '#17181c';
-        ctx.fillRect((row - 1.5) * cell, -ROAD_HALF + col * cell, cell, cell);
+        ctx.fillRect((row - 1.5) * cell, -half + col * cell, cell, cell);
       }
     }
   });
@@ -376,7 +400,7 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks 
       depth.addColorStop(0.75, '#4a3328');
       depth.addColorStop(1, '#7a5a44');
       ctx.fillStyle = depth;
-      ctx.fillRect(0, -ROAD_HALF, to - from, ROAD_HALF * 2);
+      ctx.fillRect(0, -half, to - from, half * 2);
     });
   }
 
@@ -388,13 +412,13 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks 
       ramp.addColorStop(0, 'rgba(255,190,90,0)');
       ramp.addColorStop(1, 'rgba(255,214,140,0.95)');
       ctx.fillStyle = ramp;
-      ctx.fillRect(-size, -ROAD_HALF, size, ROAD_HALF * 2);
+      ctx.fillRect(-size, -half, size, half * 2);
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(0, -ROAD_HALF, 26, ROAD_HALF * 2);
+      ctx.fillRect(0, -half, 26, half * 2);
       if (size < 190) return;
       ctx.strokeStyle = '#e8590c';
       ctx.lineWidth = 16;
-      for (const y of [-110, 0, 110]) {
+      for (const y of [-half * 0.63, 0, half * 0.63]) {
         ctx.beginPath();
         ctx.moveTo(-90, y - 34);
         ctx.lineTo(-50, y);
@@ -405,23 +429,57 @@ function drawRoad(ctx: Ctx, track: Track, path: Path2D, { jumps, ditches, banks 
   }
 }
 
+/** Kamyki, grudki i koleiny. Rysujemy tylko te, które są na tym kafelku. */
+function drawSpecks(ctx: Ctx, track: Track, chunk: Point): void {
+  const { surface, half, seed } = track.spec;
+  const random = seededRandom(seed);
+  const visible = ({ x, y }: Point) => x > chunk.x - 80 && x < chunk.x + CHUNK + 80 && y > chunk.y - 80 && y < chunk.y + CHUNK + 80;
+  for (let d = 0; d < track.length; d += surface.paved ? 45 : 13) {
+    const offset = (random() * 2 - 1) * (half - 8);
+    const size = 2.5 + random() * (surface.paved ? 3 : 7);
+    const color = surface.specks[random() < 0.5 ? 0 : 1];
+    const p = track.at(d, offset);
+    if (visible(p)) disc(ctx, color, p.x, p.y, size);
+  }
+  if (surface.paved) return;
+  ctx.strokeStyle = surface.rut;
+  ctx.globalAlpha = 0.16;
+  ctx.lineWidth = 26;
+  for (const lane of [-0.62, -0.38, 0.38, 0.62]) {
+    ctx.beginPath();
+    let drawing = false;
+    for (let d = 0; d <= track.length; d += 20) {
+      const p = track.at(d, lane * half);
+      if (!visible(p)) drawing = false;
+      else if (drawing) ctx.lineTo(p.x, p.y);
+      else {
+        ctx.moveTo(p.x, p.y);
+        drawing = true;
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Pochylony zakręt: im wyżej, tym jaśniej, z poprzecznymi żebrami jak na rampie. */
 function drawBank(ctx: Ctx, track: Track, { from, to, outer }: Bank): void {
-  for (const [offset, width, alpha] of [[40, 80, 0.1], [95, 60, 0.24], [150, 50, 0.45]] as const) {
+  const { half } = track.spec;
+  for (const [offset, width, alpha] of [[0.23, 0.46, 0.1], [0.54, 0.35, 0.24], [0.86, 0.29, 0.45]] as const) {
     ctx.beginPath();
     for (let d = from; d <= to; d += 20) {
-      const p = track.at(d, outer * offset);
+      const p = track.at(d, outer * offset * half);
       ctx.lineTo(p.x, p.y);
     }
     ctx.strokeStyle = `rgba(255,196,110,${alpha})`;
-    ctx.lineWidth = width;
+    ctx.lineWidth = width * half;
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(0,0,0,0.22)';
   ctx.lineWidth = 6;
   for (let d = from; d <= to; d += 80) {
-    const low = track.at(d, outer * 45);
-    const high = track.at(d, outer * ROAD_HALF);
+    const low = track.at(d, outer * half * 0.26);
+    const high = track.at(d, outer * half);
     ctx.beginPath();
     ctx.moveTo(low.x, low.y);
     ctx.lineTo(high.x, high.y);
