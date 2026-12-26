@@ -1,5 +1,5 @@
 import { RIVALS, type CarSpec } from './cars';
-import { findFeatures, flight, GRAVITY, type Bank, type Features } from './features';
+import { findFeatures, flight, GRAVITY, heightAt, type Bank, type Features } from './features';
 import type { Level } from './levels';
 import { handling } from './surfaces';
 import { angleDiff, type Track } from './track';
@@ -41,8 +41,10 @@ export interface Car {
   angle: number;
   vx: number;
   vy: number;
-  /** Wysokość nad ziemią po wjechaniu na górkę. */
+  /** Wysokość auta i ziemi pod nim. W powietrzu te dwie się różnią. */
   z: number;
+  ground: number;
+  flying: boolean;
   vz: number;
   steer: number;
   fuel: number;
@@ -179,15 +181,13 @@ export class World {
 
     car.steer += (controls.steer - car.steer) * Math.min(1, STEP * 9);
 
-    if (car.z > 0 || car.vz > 0) {
+    if (car.flying) {
       car.z += car.vz * STEP;
       car.vz -= GRAVITY * this.track.spec.theme.gravity * STEP;
-      if (car.z <= 0) {
-        car.z = 0;
-        car.vz = 0;
-        if (isPlayer) this.emit('land', car);
-      }
     } else {
+      // Pod górę auto zwalnia, a z górki się rozpędza.
+      const slope = (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
+      forward -= slope * 420 * STEP;
       const slipping = this.time < car.slipUntil;
       const onRoad = Math.abs(car.offset) < this.track.spec.half + 15;
       const hasFuel = car.fuel > 0;
@@ -241,6 +241,28 @@ export class World {
     else if (this.time - car.stuckSince > 1.5) this.respawn(car);
   }
 
+  /** Wysokość ziemi pod autem albo kawałek przed nim i obok niego. */
+  heightAt(car: Car, ahead = 0, aside = 0): number {
+    const turn = car.angle - this.track.angleAt(car.progress);
+    const along = ahead * Math.cos(turn) - aside * Math.sin(turn);
+    const across = ahead * Math.sin(turn) + aside * Math.cos(turn);
+    return heightAt(this.track, this.features, car.progress + along, car.offset + across);
+  }
+
+  /** Trzyma auto na ziemi, a gdy ziemia nagle opada, puszcza je w powietrze. */
+  private followGround(car: Car): void {
+    car.ground = this.heightAt(car);
+    if (!car.flying && car.z - car.ground > 8) {
+      car.flying = true;
+      car.vz = 0;
+    }
+    if (car.flying && car.z > car.ground) return;
+    if (car.flying && car === this.player && car.vz < -150) this.emit('land', car);
+    car.flying = false;
+    car.vz = 0;
+    car.z = car.ground;
+  }
+
   private bankAt(progress: number): Bank | null {
     const { length } = this.track;
     const here = ((progress % length) + length) % length;
@@ -254,7 +276,7 @@ export class World {
     car.progress = place.distance;
     car.offset = place.offset;
 
-    if (car.z === 0) {
+    if (!car.flying) {
       const here = ((car.progress % length) + length) % length;
       const was = here - (car.progress - previous);
       const speed = Math.hypot(car.vx, car.vy);
@@ -262,6 +284,7 @@ export class World {
       const passed = (d: number) => onRoad && was < d && here >= d;
       const jump = this.features.jumps.find((j) => passed(j.distance));
       if (jump && speed > 220) {
+        car.flying = true;
         car.vz = speed * jump.power;
         if (car === this.player) this.emit('jump', car);
       }
@@ -277,6 +300,8 @@ export class World {
       }
     }
 
+    this.followGround(car);
+
     const lap = Math.floor(car.progress / length);
     if (car === this.player && lap > Math.floor(previous / length) && lap > 0 && lap < LAPS) this.emit('lap', car);
     if (car.progress >= LAPS * length && car.finishedAt === null) car.finishedAt = this.time;
@@ -289,8 +314,10 @@ export class World {
 
   private respawn(car: Car): void {
     const spot = this.track.at(car.progress);
-    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, z: 0, vz: 0, offset: 0, lostSince: null, stuckSince: null });
+    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, offset: 0, lostSince: null, stuckSince: null });
     car.angle = this.track.angleAt(car.progress);
+    car.ground = this.heightAt(car);
+    car.z = car.ground;
     if (car === this.player) this.emit('respawn', car);
   }
 
@@ -393,7 +420,7 @@ export class World {
         continue;
       }
       // W powietrzu przelatuje się nad przeszkodami.
-      if (car.z > 14) continue;
+      if (car.z - car.ground > 14) continue;
       if (SOLID.has(item.kind)) this.bounce(car, item, hit);
       else if (!car.touching.has(item)) this.runOver(car, item);
       car.touching.add(item);
@@ -456,7 +483,7 @@ export class World {
     const car = this.player;
     if (car.finishedAt !== null) this.ending = 'finish';
     else if (car.health <= 0) this.ending = 'crash';
-    else if (car.fuel <= 0 && car.z === 0 && Math.hypot(car.vx, car.vy) < 25) this.ending = 'fuel';
+    else if (car.fuel <= 0 && !car.flying && Math.hypot(car.vx, car.vy) < 25) this.ending = 'fuel';
     if (this.ending) this.events.push({ type: 'end', x: car.x, y: car.y, ending: this.ending });
   }
 
@@ -467,7 +494,7 @@ export class World {
   private placeCar(spec: CarSpec, progress: number, offset: number): Car {
     const spot = this.track.at(progress, offset);
     return {
-      spec, x: spot.x, y: spot.y, angle: this.track.angleAt(progress), vx: 0, vy: 0, z: 0, vz: 0, steer: 0,
+      spec, x: spot.x, y: spot.y, angle: this.track.angleAt(progress), vx: 0, vy: 0, z: 0, ground: 0, flying: false, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, inDitch: false, finishedAt: null,
       lane: offset, touching: new Set(),
     };
@@ -527,7 +554,9 @@ export class World {
     for (let i = 0; i < 260; i++) {
       const x = between(minX - 900, maxX + 900);
       const y = between(minY - 900, maxY + 900);
-      if (this.track.distanceToRoad(x, y) < this.track.spec.half + 130) continue;
+      // Ozdoba stoi pionowo, więc zasłania też miejsca za sobą. Droga musi tam być wolna.
+      const isClear = [0, 70, 140].every((back) => this.track.distanceToRoad(x - back, y - back) > this.track.spec.half + (back ? 60 : 180));
+      if (!isClear) continue;
       const size = between(0.8, 1.3);
       this.items.push({ kind: 'decor', x, y, radius: ITEM_RADIUS.decor * size, distance: 0, offset: 0, hiddenUntil: -Infinity, size });
     }

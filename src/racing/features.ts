@@ -6,6 +6,14 @@ export interface Jump {
   distance: number;
   /** Jak mocno wybija: część prędkości zamieniona na lot w górę. */
   power: number;
+  height: number;
+}
+
+/** Łagodny pagórek, przez który biegnie droga. */
+export interface Hill {
+  from: number;
+  to: number;
+  height: number;
 }
 
 /** Rów w poprzek drogi, tuż za dużą górką. Trzeba go przeskoczyć. */
@@ -27,16 +35,22 @@ export interface Features {
   jumps: Jump[];
   ditches: Ditch[];
   banks: Bank[];
+  hills: Hill[];
 }
 
 export const GRAVITY = 1500;
-const BIG = 0.55;
-const SMALL = 0.3;
+const BIG = { power: 0.55, height: 78 };
+const SMALL = { power: 0.3, height: 32 };
+export const RAMP_LENGTH = 200;
+const HOP_LENGTH = 110;
+const DITCH_DEPTH = 46;
 const FAST = 850;
 
 /** Jak daleko od górki ląduje szybkie auto. */
 export function flight(track: Track, jump: Jump): number {
-  return (2 * jump.power * FAST * FAST) / (GRAVITY * track.spec.theme.gravity);
+  const gravity = GRAVITY * track.spec.theme.gravity;
+  const up = jump.power * FAST;
+  return ((up + Math.sqrt(up * up + 2 * gravity * jump.height)) / gravity) * FAST;
 }
 
 export function findFeatures(track: Track): Features {
@@ -61,7 +75,7 @@ export function findFeatures(track: Track): Features {
     const here = track.at(crossing);
     const isSecond = seen.some((other) => Math.hypot(track.at(other).x - here.x, track.at(other).y - here.y) < 200);
     if (isSecond) continue;
-    const jump = { distance: crossing - half - 95, power: BIG };
+    const jump = { distance: crossing - half - 95, ...BIG };
     if (!isFree(jump.distance - 200, jump.distance + flight(track, jump) + 60)) continue;
     seen.push(crossing);
     jumps.push(jump);
@@ -73,8 +87,8 @@ export function findFeatures(track: Track): Features {
     // Na zmianę: duża górka, trzy hopki, duża górka z rowem.
     const kind = turn % 3;
     const hops = kind === 1 ? [0, 330, 660] : [0];
-    const power = kind === 1 ? SMALL : BIG;
-    const group = hops.map((hop) => ({ distance: d + hop, power }));
+    const shape = kind === 1 ? SMALL : BIG;
+    const group = hops.map((hop) => ({ distance: d + hop, ...shape }));
     const last = group.at(-1)!;
     const end = last.distance + flight(track, last) + 60;
     if (!isFree(d - 200, end) || nearCrossing(d - 200, end)) continue;
@@ -83,7 +97,53 @@ export function findFeatures(track: Track): Features {
     turn++;
     d = end + 800;
   }
-  return { crossings, jumps: jumps.sort((a, b) => a.distance - b.distance), ditches, banks };
+  jumps.sort((a, b) => a.distance - b.distance);
+
+  // Pagórki wypełniają drogę między skoczniami, na zmianę niższe i wyższe.
+  const hills: Hill[] = [];
+  const taken = (from: number, to: number) =>
+    jumps.some((jump) => to > jump.distance - 280 && from < jump.distance + flight(track, jump) + 40) || nearCrossing(from, to);
+  for (let d = 420; d < length - 900; d += 40) {
+    const size = [1000, 760, 1200][hills.length % 3]!;
+    const span = [size, size * 0.7].find((s) => d + s < length - 750 && !taken(d, d + s));
+    if (!span) continue;
+    hills.push({ from: d, to: d + span, height: span * 0.1 });
+    d += span + 60;
+  }
+  return { crossings, jumps, ditches, banks, hills };
+}
+
+/** Szerokość krawężnika lub pobocza, które leżą na wysokości drogi. */
+export const VERGE = 18;
+
+/** Jak szeroka jest skarpa przy drodze na danej wysokości. */
+export const slopeWidth = (height: number): number => 26 + Math.abs(height) * 1.15;
+
+/** Wysokość terenu w danym miejscu trasy. Od tego zależy i rysunek, i jazda. */
+export function heightAt(track: Track, features: Features, distance: number, offset: number): number {
+  const { length } = track;
+  const { half } = track.spec;
+  const d = ((distance % length) + length) % length;
+  let height = 0;
+  for (const hill of features.hills) {
+    if (d > hill.from && d < hill.to) height += (hill.height / 2) * (1 - Math.cos(((d - hill.from) / (hill.to - hill.from)) * Math.PI * 2));
+  }
+  for (const jump of features.jumps) {
+    const before = jump.distance - d;
+    if (jump.height === BIG.height) {
+      if (before >= 0 && before < RAMP_LENGTH) height += jump.height * (1 - before / RAMP_LENGTH) ** 1.25;
+    } else if (Math.abs(before) < HOP_LENGTH) height += (jump.height / 2) * (1 + Math.cos((before / HOP_LENGTH) * Math.PI));
+  }
+  for (const ditch of features.ditches) if (d > ditch.from && d < ditch.to) height -= DITCH_DEPTH;
+  for (const bank of features.banks) {
+    if (d < bank.from || d > bank.to) continue;
+    // Rampa narasta stopniowo na początku i na końcu zakrętu.
+    const ease = Math.min(1, (d - bank.from) / 160, (bank.to - d) / 160);
+    const up = Math.max(0, Math.min(1, ((offset * bank.outer) / half - 0.2) / 0.8));
+    height += up * half * 0.32 * ease;
+  }
+  const beside = Math.abs(offset) - half - VERGE;
+  return beside <= 0 ? height : height * Math.max(0, 1 - beside / slopeWidth(height));
 }
 
 function straight(track: Track, from: number, to: number): boolean {

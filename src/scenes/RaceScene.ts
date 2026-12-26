@@ -2,17 +2,22 @@ import * as Phaser from 'phaser';
 import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { sound } from '../racing/sound';
-import { addRoad, CAR_TEXTURE_LENGTH, carTexture, groundTexture, itemTextures } from '../racing/textures';
+import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
+import { heightAt } from '../racing/features';
+import { project, TILT } from '../racing/iso';
+import { addRoad } from '../racing/road';
+import { groundTexture, itemTextures, moundTexture } from '../racing/textures';
 import { Track, type Point } from '../racing/track';
 import { World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
 
-const CAR_SCALE = 136 / CAR_TEXTURE_LENGTH;
-const ZOOM = 0.8;
+const ZOOM = 0.92;
 /** Środek obrazu, trochę wyżej niż środek ekranu, bo na dole są przyciski. */
 const CENTER_Y = 0.46;
 /** Jak daleko kamera wybiega przed auto przy pełnej prędkości, w poziomie i w pionie. */
-const LOOK_AHEAD = { x: 330, y: 480 };
+const LOOK_AHEAD = { x: 290, y: 330 };
+/** Kolejność rysowania: podłoże, ślady, płaskie plamy, a potem wszystko, co stoi, od najdalszego. */
+const DEPTH = { ground: 0, mounds: 0.5, road: 1, skids: 1.5, flat: 2, standing: 10_000, effects: 90_000, text: 100_000 };
 /** Tyle śladów opon zostaje na torze. Najstarsze znikają. */
 const MAX_SKIDS = 900;
 /** Od takiej prędkości poślizgu w bok opony zostawiają ślad. */
@@ -28,12 +33,20 @@ export interface RaceResult {
   record: boolean;
 }
 
+interface CarImage {
+  model: CarModel;
+  body: Phaser.GameObjects.Graphics;
+  shadow: Phaser.GameObjects.Graphics;
+  pitch: number;
+  roll: number;
+}
+
 /** Rysuje wyścig. Zasady jazdy są w racing/world.ts, a liczniki i przyciski w HudScene. */
 export class RaceScene extends Phaser.Scene {
   world!: World;
   controls: Controls = { steer: 0, gas: true, brake: false };
   result: RaceResult | null = null;
-  private carImages = new Map<Car, { body: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image }>();
+  private carImages = new Map<Car, CarImage>();
   private itemImages = new Map<Item, Phaser.GameObjects.Image>();
   private puffs!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -60,21 +73,20 @@ export class RaceScene extends Phaser.Scene {
     this.nextSkid = 0;
     this.skidding.clear();
     const { angle } = this.world.player;
-    this.look = { x: Math.cos(angle) * LOOK_AHEAD.x * 0.5, y: Math.sin(angle) * LOOK_AHEAD.y * 0.5 };
+    const ahead = project(Math.cos(angle), Math.sin(angle));
+    this.look = { x: ahead.x * LOOK_AHEAD.x * 0.5, y: ahead.y * LOOK_AHEAD.y * 0.5 };
 
     this.drawTrack(track);
     this.addItems(track);
     for (const car of this.world.cars) {
-      const key = carTexture(this, car.spec);
-      const shadow = this.add.image(0, 0, key).setTint(0x000000).setTintMode(Phaser.TintModes.FILL).setAlpha(0.28).setDepth(3);
-      this.carImages.set(car, { shadow, body: this.add.image(0, 0, key) });
+      this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0 });
     }
     this.puffs = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 600, speed: { min: 10, max: 60 }, scale: { start: 0.5, end: 1.5 }, alpha: { start: 0.6, end: 0 } })
-      .setDepth(7);
+      .setDepth(DEPTH.effects);
     this.sparks = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 400, speed: { min: 150, max: 420 }, scale: { start: 0.35, end: 0 }, tint: [0xffd166, 0xff8c2b, 0xffffff] })
-      .setDepth(9);
+      .setDepth(DEPTH.effects);
 
     this.show(0);
     this.scene.launch('hud');
@@ -95,23 +107,45 @@ export class RaceScene extends Phaser.Scene {
 
   private drawTrack(track: Track): void {
     const { minX, minY, maxX, maxY } = track.bounds;
-    const margin = 2500;
+    const { theme, half, seed } = track.spec;
+    const margin = 2000;
+    const left = project(minX, maxY).x - margin;
+    const right = project(maxX, minY).x + margin;
+    const top = project(minX, minY).y - margin;
+    const bottom = project(maxX, maxY).y + margin;
     this.add
-      .tileSprite(minX - margin, minY - margin, maxX - minX + margin * 2, maxY - minY + margin * 2, groundTexture(this, track.spec.theme))
-      .setOrigin(0);
-    for (const image of addRoad(this, track, this.world.features)) image.setDepth(1);
+      .tileSprite(left, top, right - left, bottom - top, groundTexture(this, theme))
+      .setOrigin(0)
+      .setTileScale(1, TILT)
+      .setDepth(DEPTH.ground);
+
+    const random = seededRandom(seed + 1);
+    for (let i = 0; i < 60; i++) {
+      const x = minX - 1100 + random() * (maxX - minX + 2200);
+      const y = minY - 1100 + random() * (maxY - minY + 2200);
+      if (track.distanceToRoad(x, y) < half + 400) continue;
+      const spot = project(x, y);
+      this.add
+        .image(spot.x, spot.y, moundTexture(this, theme))
+        .setScale(0.6 + random() * 0.7)
+        .setDepth(DEPTH.mounds + (spot.y - top) / 1e6);
+    }
+    for (const image of addRoad(this, track, this.world.features)) image.setDepth(DEPTH.road);
   }
 
   private addItems(track: Track): void {
     itemTextures(this);
-    const scales: Partial<Record<Item['kind'], number>> = { oil: 0.95, hole: 0.85, tires: 0.9, rock: 0.95, decor: 0.85 };
     for (const item of this.world.items) {
-      const flat = item.kind === 'hole' || item.kind === 'oil';
-      const key = `item-${item.kind === 'decor' ? track.spec.theme.decor : item.kind}`;
-      const image = this.add
-        .image(item.x, item.y, key)
-        .setScale((scales[item.kind] ?? 1) * item.size)
-        .setDepth(flat ? 2 : item.kind === 'decor' ? 6 : 4);
+      const { kind, size } = item;
+      const height = kind === 'decor' ? 0 : heightAt(track, this.world.features, item.distance, item.offset);
+      const spot = project(item.x, item.y, height);
+      const image = this.add.image(spot.x, spot.y, `item-${kind === 'decor' ? track.spec.theme.decor : kind}`);
+      if (kind === 'hole' || kind === 'oil') image.setScale(0.95, 0.95 * TILT).setDepth(DEPTH.flat);
+      else {
+        // Stojące przedmioty dotykają ziemi dolną krawędzią, a moneta wisi nad drogą.
+        const [scale, originY] = kind === 'decor' ? [1.05, track.spec.theme.decor === 'crater' ? 0.5 : 0.86] : kind === 'coin' ? [0.85, 1.05] : [0.95, 0.78];
+        image.setOrigin(0.5, originY).setScale(scale * size).setDepth(DEPTH.standing + project(item.x, item.y).y);
+      }
       this.itemImages.set(item, image);
     }
   }
@@ -122,28 +156,40 @@ export class RaceScene extends Phaser.Scene {
 
     // Tor zawsze stoi tak samo, a obraca się tylko auto. Kamera wybiega w stronę jazdy, żeby było widać drogę.
     const ease = Math.min(1, seconds * 2);
-    this.look.x += ((player.vx / player.spec.speed) * LOOK_AHEAD.x - this.look.x) * ease;
-    this.look.y += ((player.vy / player.spec.speed) * LOOK_AHEAD.y - this.look.y) * ease;
+    const speed = project(player.vx / player.spec.speed, player.vy / player.spec.speed);
+    this.look.x += (speed.x * LOOK_AHEAD.x - this.look.x) * ease;
+    this.look.y += (speed.y * LOOK_AHEAD.y - this.look.y) * ease;
+    const center = project(player.x, player.y, player.z * 0.6);
     this.cameras.main
       .setOrigin(0.5, CENTER_Y)
       .setZoom(ZOOM)
-      .setScroll(player.x + this.look.x - width / 2, player.y + this.look.y - height * CENTER_Y);
+      .setScroll(center.x + this.look.x - width / 2, center.y + this.look.y - height * CENTER_Y);
 
-    for (const [car, { body, shadow }] of this.carImages) {
-      const scale = CAR_SCALE * (1 + car.z / 260);
-      const angle = car.angle + Math.PI / 2;
-      body.setPosition(car.x, car.y).setRotation(angle).setScale(scale).setDepth(car.z > 0 ? 8 : 5);
-      // Cień odsuwa się od auta w powietrzu.
-      const away = 8 + car.z * 1.1;
-      shadow
-        .setPosition(car.x + away * 0.6, car.y + away * 0.8)
-        .setRotation(angle)
-        .setScale(CAR_SCALE);
-    }
+    for (const [car, image] of this.carImages) this.showCar(car, image, seconds);
     for (const [item, image] of this.itemImages) {
       image.setVisible(time >= item.hiddenUntil);
-      if (item.kind === 'coin') image.scaleX = Math.cos(time * 3 + item.distance);
+      if (item.kind === 'coin') image.scaleX = 0.85 * Math.cos(time * 3 + item.distance);
     }
+  }
+
+  private showCar(car: Car, image: CarImage, seconds: number): void {
+    const { world } = this;
+    const speed = Math.hypot(car.vx, car.vy);
+    // Auto pochyla się zgodnie z drogą, a w powietrzu zgodnie z torem lotu.
+    const pitch = car.flying ? Math.atan2(car.vz, Math.max(300, speed)) * 0.8 : Math.atan((world.heightAt(car, 40) - world.heightAt(car, -40)) / 80);
+    const lean = (car.steer * Math.min(1, speed / 700)) * 0.07;
+    const roll = car.flying ? 0 : -Math.atan((world.heightAt(car, 0, 30) - world.heightAt(car, 0, -30)) / 60) - lean;
+    const ease = seconds === 0 ? 1 : Math.min(1, seconds * 14);
+    image.pitch += (Math.max(-0.6, Math.min(0.6, pitch)) - image.pitch) * ease;
+    image.roll += (roll - image.roll) * ease;
+
+    const depth = DEPTH.standing + project(car.x, car.y).y;
+    const body = project(car.x, car.y, car.z);
+    const shadow = project(car.x, car.y, car.ground);
+    image.body.clear().setPosition(body.x, body.y).setDepth(depth);
+    image.shadow.clear().setPosition(shadow.x, shadow.y).setDepth(DEPTH.flat + 1);
+    drawShadow(image.shadow, { angle: car.angle });
+    drawCar(image.body, image.model, { angle: car.angle, pitch: image.pitch, roll: image.roll });
   }
 
   /** Opony rysują ślady przy poślizgu w bok i przy ostrym hamowaniu gracza. */
@@ -153,11 +199,14 @@ export class RaceScene extends Phaser.Scene {
     const forward = car.vx * cos + car.vy * sin;
     const sideways = Math.abs(car.vy * cos - car.vx * sin);
     const braking = car === this.world.player && this.controls.brake && forward > 150;
-    if (car.z > 0 || (sideways < SKID_SPEED && !braking)) {
+    if (car.flying || (sideways < SKID_SPEED && !braking)) {
       this.skidding.delete(car);
       return;
     }
-    const wheels = [-24, 24].map((side) => ({ x: car.x - cos * 40 - sin * side, y: car.y - sin * 40 + cos * side }));
+    const wheels = [-24, 24].map((side) => {
+      const ground = this.world.heightAt(car, -40, side);
+      return project(car.x - cos * 40 - sin * side, car.y - sin * 40 + cos * side, ground);
+    });
     const last = this.skidding.get(car);
     if (last) {
       const moved = Math.hypot(wheels[0]!.x - last[0]!.x, wheels[0]!.y - last[0]!.y);
@@ -171,22 +220,25 @@ export class RaceScene extends Phaser.Scene {
   private addSkid(from: Point, to: Point): void {
     let skid = this.skids[this.nextSkid];
     if (!skid) {
-      skid = this.add.image(0, 0, '__WHITE').setTint(color(this.world.track.spec.surface.rut)).setAlpha(0.38).setDepth(1.5);
+      skid = this.add.image(0, 0, '__WHITE').setTint(color(this.world.track.spec.surface.rut)).setAlpha(0.38).setDepth(DEPTH.skids);
       this.skids[this.nextSkid] = skid;
     }
     this.nextSkid = (this.nextSkid + 1) % MAX_SKIDS;
     skid
       .setPosition((from.x + to.x) / 2, (from.y + to.y) / 2)
       .setRotation(Math.atan2(to.y - from.y, to.x - from.x))
-      .setDisplaySize(Math.hypot(to.x - from.x, to.y - from.y) + 1, 12);
+      .setDisplaySize(Math.hypot(to.x - from.x, to.y - from.y) + 1, 9);
   }
 
   private addSmoke(): void {
     const { player, time, racing } = this.world;
-    if (!racing || time < this.nextPuff || player.z > 0) return;
+    if (!racing || time < this.nextPuff || player.flying) return;
     this.nextPuff = time + 0.05;
     const speed = Math.hypot(player.vx, player.vy);
-    const at = (back: number) => [player.x - Math.cos(player.angle) * back, player.y - Math.sin(player.angle) * back] as const;
+    const at = (back: number) => {
+      const spot = project(player.x - Math.cos(player.angle) * back, player.y - Math.sin(player.angle) * back, player.z + 14);
+      return [spot.x, spot.y] as const;
+    };
     if (player.health < 40) {
       this.puffs.setParticleTint(player.health < 20 ? 0x222222 : 0x777777);
       this.puffs.emitParticleAt(...at(-45), 1);
@@ -205,6 +257,7 @@ export class RaceScene extends Phaser.Scene {
 
   private react(event: WorldEvent): void {
     const camera = this.cameras.main;
+    const spot = project(event.x, event.y, this.world.player.z + 25);
     switch (event.type) {
       case 'beep':
       case 'go':
@@ -212,7 +265,7 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'jump':
         sound.jump();
-        this.popText(event.x, event.y, 'Hop!', '#ffffff');
+        this.popText(spot.x, spot.y, 'Hop!', '#ffffff');
         break;
       case 'land':
         sound.bump();
@@ -220,7 +273,7 @@ export class RaceScene extends Phaser.Scene {
         break;
       case 'hit':
         sound.crash(event.power);
-        this.sparks.emitParticleAt(event.x, event.y, 8 + Math.round(event.power / 40));
+        this.sparks.emitParticleAt(spot.x, spot.y, 8 + Math.round(event.power / 40));
         camera.shake(200, Math.min(0.015, event.power / 40000));
         break;
       case 'item':
@@ -233,7 +286,8 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private reactToItem(item: Item): void {
-    const { x, y, kind } = item;
+    const { kind } = item;
+    const { x, y } = project(item.x, item.y, this.world.player.z + 40);
     if (kind === 'coin') {
       sound.coin();
       this.popText(x, y, '+1', '#ffd166');
@@ -250,7 +304,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private popText(x: number, y: number, text: string, color: string): void {
-    const label = addText(this, x, y, text, 64, { color, stroke: '#10183a', strokeThickness: 12 }).setDepth(10);
+    const label = addText(this, x, y, text, 64, { color, stroke: '#10183a', strokeThickness: 12 }).setDepth(DEPTH.text);
     this.tweens.add({
       targets: label,
       y: y - 140,
@@ -276,9 +330,10 @@ export class RaceScene extends Phaser.Scene {
     if (finished && place === 1) sound.win();
     else sound.lose();
     if (ending === 'crash') {
-      this.sparks.emitParticleAt(player.x, player.y, 60);
+      const spot = project(player.x, player.y, player.z + 20);
+      this.sparks.emitParticleAt(spot.x, spot.y, 60);
       this.puffs.setParticleTint(0x333333);
-      this.puffs.emitParticleAt(player.x, player.y, 25);
+      this.puffs.emitParticleAt(spot.x, spot.y, 25);
     }
     this.time.delayedCall(1300, () => {
       this.result = { ending, place, time, coins: prize + coins, record };

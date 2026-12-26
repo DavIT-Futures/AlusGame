@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
 import { progress } from '../racing/progress';
 import { LAPS } from '../racing/world';
@@ -75,12 +76,13 @@ export class HudScene extends Phaser.Scene {
     this.add.image(66, this.top + 322, 'item-coin').setScale(0.62);
     this.coins = addText(this, 108, this.top + 325, '0', 52, { color: COLORS.title }).setOrigin(0, 0.5);
 
-    const { bounds } = this.race.world.track;
-    const w = bounds.maxX - bounds.minX;
-    const h = bounds.maxY - bounds.minY;
+    // Mapka jest obrócona tak samo jak widok z gry.
+    const outline = this.race.world.track.points.map((p) => project(p.x, p.y));
+    const [minX, maxX] = [Math.min(...outline.map((p) => p.x)), Math.max(...outline.map((p) => p.x))];
+    const [minY, maxY] = [Math.min(...outline.map((p) => p.y)), Math.max(...outline.map((p) => p.y))];
     this.add.graphics().fillStyle(COLORS.skyTop, 0.72).fillRoundedRect(width - 340, this.top, 320, 262, 36);
-    const scale = Math.min(260 / w, 205 / h);
-    this.mapSpot = { x: width - 180 - ((bounds.minX + bounds.maxX) / 2) * scale, y: this.top + 131 - ((bounds.minY + bounds.maxY) / 2) * scale, scale };
+    const scale = Math.min(270 / (maxX - minX), 205 / (maxY - minY));
+    this.mapSpot = { x: width - 180 - ((minX + maxX) / 2) * scale, y: this.top + 131 - ((minY + maxY) / 2) * scale, scale };
     this.map = this.add.graphics();
 
     this.message = addText(this, width / 2, this.scale.height * 0.33, '', 150, { color: COLORS.title, stroke: COLORS.titleOutline, strokeThickness: 26 });
@@ -103,7 +105,10 @@ export class HudScene extends Phaser.Scene {
   private drawMap(): void {
     const { track, player, rivals } = this.race.world;
     const { x, y, scale } = this.mapSpot;
-    const spot = (p: { x: number; y: number }) => new Phaser.Math.Vector2(x + p.x * scale, y + p.y * scale);
+    const spot = (p: { x: number; y: number }) => {
+      const { x: px, y: py } = project(p.x, p.y);
+      return new Phaser.Math.Vector2(x + px * scale, y + py * scale);
+    };
     this.map.clear().lineStyle(12, 0xffffff, 0.55).strokePoints(track.points.filter((_, i) => i % 6 === 0).map(spot), true, true);
     for (const car of [...rivals, player]) {
       const { x: cx, y: cy } = spot(car);

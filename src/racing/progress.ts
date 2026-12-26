@@ -1,6 +1,7 @@
 import { CARS, type CarSpec } from './cars';
 import { LEVELS, type Level } from './levels';
 import { TRACKS } from './track';
+import { tuned, type Tuning } from './tuning';
 
 /** Monety, kupione auta, wybory i rekordy, zapamiętane w telefonie. */
 interface Progress {
@@ -14,6 +15,9 @@ interface Progress {
   muted: boolean;
   mode: 'single' | 'cup';
   cup: Cup | null;
+  /** Kupione ulepszenia i wybrane kolory, osobno dla każdego auta. */
+  tuning: Record<string, Tuning>;
+  paint: Record<string, string>;
 }
 
 /** Trwające lub skończone mistrzostwa: wszystkie trasy po kolei. */
@@ -32,7 +36,7 @@ const KEY = 'alusgame.wyscigi';
 function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
-    mode: 'single', cup: null,
+    mode: 'single', cup: null, tuning: {}, paint: {},
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
@@ -54,10 +58,16 @@ export function save(): void {
 const find = <T extends { id: string }>(list: readonly T[], id: string): T => list.find((x) => x.id === id) ?? list[0]!;
 
 export const isOwned = (car: CarSpec) => car.price === 0 || progress.owned.includes(car.id);
-export const chosenCar = () => {
+/** Auto gracza z jego kolorem i ulepszeniami. */
+export function myCar(car: CarSpec): CarSpec {
+  return tuned({ ...car, color: progress.paint[car.id] ?? car.color }, progress.tuning[car.id] ?? {});
+}
+/** Wybrane auto w wersji z salonu, czyli wpis z listy CARS. */
+export const chosenModel = () => {
   const car = find(CARS, progress.car);
   return isOwned(car) ? car : CARS[0]!;
 };
+export const chosenCar = () => myCar(chosenModel());
 const activeCup = () => (progress.mode === 'cup' ? progress.cup : null);
 export const chosenLevel = () => find(LEVELS, activeCup()?.level ?? progress.level);
 export const chosenTrack = () => {

@@ -1,8 +1,9 @@
 import * as Phaser from 'phaser';
-import { CARS, type CarSpec } from '../racing/cars';
+import { CAR_GROUPS, CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { buy, chosenCar, chosenLevel, chosenTrack, isOwned, progress, recordKey, save } from '../racing/progress';
-import { carTexture, itemTextures } from '../racing/textures';
+import { buy, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
+import { addTurntable } from '../racing/carView';
+import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
@@ -18,7 +19,7 @@ export class GarageScene extends Phaser.Scene {
   }
 
   init(data: { fresh?: boolean }): void {
-    if (data.fresh !== false) this.shown = CARS.indexOf(chosenCar());
+    if (data.fresh !== false) this.shown = CARS.indexOf(chosenModel());
   }
 
   create(): void {
@@ -59,37 +60,57 @@ export class GarageScene extends Phaser.Scene {
   }
 
   private addCar(x: number, top: number): void {
-    const spec = CARS[this.shown]!;
-    const owned = isOwned(spec);
+    const model = CARS[this.shown]!;
+    const owned = isOwned(model);
+    const spec = myCar(model);
 
-    this.add.ellipse(x, top + 250, 480, 420, 0xffffff, 0.1);
-    this.add.ellipse(x + 12, top + 262, 220, 390, 0x000000, 0.3);
-    const car = this.add.image(x, top + 245, carTexture(this, spec)).setScale(1.35);
-    if (!owned) car.setTint(0x8890a8);
-    else this.tweens.add({ targets: car, scale: 1.4, duration: 800, ease: 'Sine.easeInOut', yoyo: true, repeat: -1 });
+    CAR_GROUPS.forEach((group, i) => {
+      const show = () => this.showCar(CARS.findIndex((car) => car.group === group.id));
+      addButton(this, x + (i - 2) * 208, top + 45, 200, group.name, show, { height: 84, fontSize: 36, selected: group.id === model.group });
+    });
 
-    this.addArrow(x - 400, top + 245, -1, () => this.changeCar(-1));
-    this.addArrow(x + 400, top + 245, 1, () => this.changeCar(1));
-    addText(this, x, top + 520, spec.name, 76);
+    this.add.ellipse(x, top + 330, 560, 250, 0xffffff, 0.12);
+    addTurntable(this, x, top + 355, spec, 2.7);
 
-    const best = (pick: (car: CarSpec) => number) => pick(spec) / Math.max(...CARS.map(pick));
+    const inGroup = CARS.filter((car) => car.group === model.group);
+    const change = (step: number) => () => {
+      const next = inGroup[(inGroup.indexOf(model) + step + inGroup.length) % inGroup.length]!;
+      this.showCar(CARS.indexOf(next));
+    };
+    this.addArrow(x - 420, top + 300, -1, change(-1));
+    this.addArrow(x + 420, top + 300, 1, change(1));
+    addText(this, x, top + 545, `${model.name} (${inGroup.indexOf(model) + 1} z ${inGroup.length})`, 64);
+
     const stats: [string, number][] = [
-      ['Prędkość', (spec.speed - 550) / 380],
-      ['Trzyma się drogi', best((c) => c.grip)],
-      ['Wytrzymałość', best((c) => c.armor)],
-      ['Bak paliwa', best((c) => c.tank)],
-      ['Poza asfaltem', best((c) => c.offroad)],
+      ['Prędkość', (spec.speed - 550) / 500],
+      ['Przyspieszenie', spec.accel / 980],
+      ['Przyczepność', spec.grip / 1.7],
+      ['Wytrzymałość', spec.armor / 4],
+      ['Bak paliwa', spec.tank / 2.4],
+      ['Poza asfaltem', spec.offroad],
     ];
     stats.forEach(([label, value], i) => {
-      const y = top + 598 + i * 49;
-      addText(this, x - 40, y, label, 42).setOrigin(1, 0.5);
+      const y = top + 605 + i * 40;
+      const left = owned ? x - 150 : x;
+      addText(this, left - 25, y, label, 38).setOrigin(1, 0.5);
       this.add
         .graphics()
         .fillStyle(0x000000, 0.35)
-        .fillRoundedRect(x, y - 16, 420, 28, 14)
+        .fillRoundedRect(left, y - 14, 320, 24, 12)
         .fillStyle(COLORS.buttonBorder)
-        .fillRoundedRect(x, y - 16, Math.max(28, 420 * Math.min(1, value)), 28, 14);
+        .fillRoundedRect(left, y - 14, Math.max(24, 320 * Math.min(1, value)), 24, 12);
     });
+    if (owned) addButton(this, x + 350, top + 705, 300, 'Tuning', () => this.scene.start('tuning'), { height: 150, fontSize: 64, primary: true });
+  }
+
+  private showCar(index: number): void {
+    this.shown = index;
+    const model = CARS[index]!;
+    if (isOwned(model)) {
+      progress.car = model.id;
+      save();
+    }
+    this.redraw();
   }
 
   private addArrow(x: number, y: number, step: number, onPress: () => void): void {
@@ -97,16 +118,6 @@ export class GarageScene extends Phaser.Scene {
     const arrow = this.add.triangle(0, 0, step * 34, 0, step * -24, -40, step * -24, 40, 0xffffff).setOrigin(0);
     const button = this.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive();
     onTap(button, onPress);
-  }
-
-  private changeCar(step: number): void {
-    this.shown = (this.shown + step + CARS.length) % CARS.length;
-    const spec = CARS[this.shown]!;
-    if (isOwned(spec)) {
-      progress.car = spec.id;
-      save();
-    }
-    this.redraw();
   }
 
   private addLevels(x: number, top: number): void {

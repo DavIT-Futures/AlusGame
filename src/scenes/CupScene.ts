@@ -2,7 +2,8 @@ import * as Phaser from 'phaser';
 import { RIVALS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { chosenCar, chosenTrack, CUP_POINTS, cupPlace, cupPrize, isCupOver, progress, startCup, type Cup } from '../racing/progress';
-import { carTexture, itemTextures } from '../racing/textures';
+import { addCarView } from '../racing/carView';
+import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
@@ -66,7 +67,7 @@ export class CupScene extends Phaser.Scene {
         .fillRoundedRect(x - 480, y - 82, 960, 164, 40);
       const color = mine ? COLORS.titleOutline : COLORS.text;
       addText(this, x - 410, y + 5, `${i + 1}.`, 80, { color });
-      this.add.image(x - 260, y, carTexture(this, car)).setAngle(90).setScale(0.6);
+      addCarView(this, x - 260, y + 22, car, 1.05, -Math.PI / 4 + 0.3);
       addText(this, x - 130, y + 5, mine ? 'Ty' : car.name, 58, { color }).setOrigin(0, 0.5);
       addText(this, x + 430, y + 5, String(points), 80, { color }).setOrigin(1, 0.5);
     });

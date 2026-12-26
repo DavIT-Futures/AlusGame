@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
 import { version } from '../../package.json';
+import { addTurntable } from '../racing/carView';
+import { chosenCar } from '../racing/progress';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
@@ -13,7 +15,7 @@ export class CreditsScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const x = width / 2;
     addBackground(this);
-    this.add.image(x, height * 0.3, 'mascot').setScale(0.8);
+    addTurntable(this, x, height * 0.34, chosenCar(), 4);
     const lines: [string, number, string][] = [
       ['Alus Game', 130, COLORS.title],
       ['Autor', 52, COLORS.text],

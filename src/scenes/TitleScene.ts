@@ -2,7 +2,9 @@ import * as Phaser from 'phaser';
 import { version } from '../../package.json';
 import { PROJECT_URL } from '../links';
 import { chosenCar } from '../racing/progress';
-import { carTexture } from '../racing/textures';
+import { addCarView } from '../racing/carView';
+import { TILT, TURN } from '../racing/iso';
+import { itemTextures } from '../racing/textures';
 import { COLORS, FONT } from '../theme';
 import { addBackground, addButton, addText } from '../ui';
 import { confirmStarted, type Update } from '../updates';
@@ -13,14 +15,9 @@ export class TitleScene extends Phaser.Scene {
     super('title');
   }
 
-  preload(): void {
-    this.load.svg('mascot', 'mascot.svg');
-  }
-
   create(): void {
     this.drawBackground();
     this.addTitle();
-    this.addMascot();
     this.addCar();
     this.addFooter();
     this.addFireworks();
@@ -61,8 +58,8 @@ export class TitleScene extends Phaser.Scene {
       });
     }
 
-    this.add.ellipse(width * 0.15, height, width * 1.3, 1500, COLORS.hillBack);
-    this.add.ellipse(width * 0.7, height, width * 1.5, 1220, COLORS.hillFront);
+    this.add.ellipse(width * 0.1, height, width * 1.5, 2150, COLORS.hillBack);
+    this.add.ellipse(width * 0.62, height, width * 1.9, 1900, COLORS.hillFront);
   }
 
   private addTitle(): void {
@@ -87,64 +84,70 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  private addMascot(): void {
-    const { width, height } = this.scale;
-    const ground = height - 510;
-    const mascot = this.add.image(width / 2, ground, 'mascot').setOrigin(0.5, 1).setDepth(1).setInteractive();
-
-    this.tweens.add({
-      targets: mascot,
-      scaleY: 0.97,
-      duration: 900,
-      ease: 'Sine.easeInOut',
-      yoyo: true,
-      repeat: -1,
-    });
-
-    let jumping = false;
-    mascot.on('pointerdown', () => {
-      if (jumping) return;
-      jumping = true;
-      this.tweens.add({
-        targets: mascot,
-        y: ground - 170,
-        duration: 260,
-        ease: 'Quad.easeOut',
-        yoyo: true,
-        onComplete: () => (jumping = false),
-      });
-    });
-  }
-
-  /** Autko z garażu jeździ po rondzie dookoła maskotki. */
+  /** Autko z garażu jeździ w kółko po torze na łące. */
   private addCar(): void {
     const { width, height } = this.scale;
-    const center = { x: width / 2, y: height - 530 };
-    const radius = 400;
-    // Spłaszczenie koła daje wrażenie, że droga leży na ziemi.
-    const flat = 0.27;
-    this.add
-      .graphics({ x: center.x, y: center.y })
-      .setScale(1, flat)
-      .lineStyle(170, 0x565b66)
-      .strokeCircle(0, 0, radius)
-      .lineStyle(8, 0xffffff, 0.5)
-      .strokeCircle(0, 0, radius);
+    const center = { x: width / 2, y: height - 690 };
+    const radius = 345;
+    itemTextures(this);
 
-    const car = this.add.image(0, 0, carTexture(this, chosenCar())).setScale(0.62);
-    const holder = this.add.container(center.x, center.y, [car]).setScale(1, 0.5);
+    const ring = (color: number, r: number) => this.add.ellipse(center.x, center.y, r * 2, r * 2 * TILT, color).setDepth(1);
+    ring(0x278a68, radius + 150);
+    ring(0xffffff, radius + 112);
+    this.addKerb(center, radius + 106);
+    ring(0x565b66, radius + 96);
+    this.addDashes(center, radius);
+    ring(0xffffff, radius - 96);
+    this.addKerb(center, radius - 102);
+    ring(COLORS.hillFront, radius - 112);
+
+    const plants = [[-60, 20, 0.95], [70, -10, 0.75], [20, 75, 0.7], [-width * 0.46, -200, 0.8], [width * 0.45, -230, 0.9]] as const;
+    for (const [x, y, scale] of plants) {
+      this.add.image(center.x + x, center.y + y, 'item-tree').setOrigin(0.5, 0.88).setScale(scale).setDepth(100 + y);
+    }
+
+    const { image, turn } = addCarView(this, center.x, center.y, chosenCar(), 2.1);
+    const puffs = this.add.particles(0, 0, 'puff', {
+      emitting: false, lifespan: 700, speed: { min: 10, max: 50 }, scale: { start: 0.5, end: 1.6 }, alpha: { start: 0.35, end: 0 },
+    });
     const lap = { angle: 0 };
+    let nextPuff = 0;
     this.tweens.add({
       targets: lap,
       angle: Math.PI * 2,
-      duration: 5200,
+      duration: 4600,
       repeat: -1,
       onUpdate: () => {
         const { angle } = lap;
-        car.setPosition(Math.cos(angle) * radius, (Math.sin(angle) * radius * flat) / 0.5).setRotation(angle + Math.PI);
-        // Z tyłu ronda auto chowa się za maskotką.
-        holder.setDepth(Math.sin(angle) > 0 ? 2 : 0.5);
+        const y = Math.sin(angle) * radius * TILT;
+        image.setPosition(center.x + Math.cos(angle) * radius, center.y + y).setDepth(100 + y);
+        // Auto jedzie po stycznej i lekko zarzuca tyłem.
+        turn(angle + Math.PI / 2 - TURN + 0.22);
+        if (this.time.now < nextPuff) return;
+        nextPuff = this.time.now + 60;
+        const back = angle - 0.3;
+        puffs.setDepth(99 + y).emitParticleAt(center.x + Math.cos(back) * (radius + 14), center.y + Math.sin(back) * (radius + 14) * TILT, 1);
       },
+    });
+  }
+
+  private addKerb(center: { x: number; y: number }, radius: number): void {
+    const kerb = this.add.graphics({ x: center.x, y: center.y }).setDepth(1);
+    const parts = 40;
+    kerb.lineStyle(13, 0xe63946);
+    for (let k = 0; k < parts; k += 2) kerb.strokePoints(this.arc(radius, k / parts, (k + 1) / parts));
+  }
+
+  private addDashes(center: { x: number; y: number }, radius: number): void {
+    const line = this.add.graphics({ x: center.x, y: center.y }).setDepth(1);
+    line.lineStyle(7, 0xf5f5f5);
+    for (let k = 0; k < 24; k++) line.strokePoints(this.arc(radius, k / 24, (k + 0.5) / 24));
+  }
+
+  private arc(radius: number, from: number, to: number): Phaser.Math.Vector2[] {
+    return [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const angle = (from + (to - from) * t) * Math.PI * 2;
+      return new Phaser.Math.Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius * TILT);
     });
   }
 
@@ -154,7 +157,7 @@ export class TitleScene extends Phaser.Scene {
     addText(this, width / 2, height * 0.17 + 385, 'Dotknij nieba!', 52, { color: COLORS.title });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, targets: unknown[]) => {
-      if (targets.length === 0) this.launchRocket(pointer.worldX, Math.min(pointer.worldY, height * 0.6));
+      if (targets.length === 0) this.launchRocket(pointer.worldX, Math.min(pointer.worldY, height * 0.5));
     });
     const launch = () => {
       const side = Phaser.Math.RND.sign();
@@ -166,7 +169,7 @@ export class TitleScene extends Phaser.Scene {
 
   private launchRocket(x: number, y: number): void {
     const { width, height } = this.scale;
-    const start = { x: x + (width / 2 - x) * 0.25, y: height - 560 };
+    const start = { x: x + (width / 2 - x) * 0.25, y: height - 900 };
     const color = Phaser.Utils.Array.GetRandom(COLORS.fireworks);
     const body = this.add
       .graphics()

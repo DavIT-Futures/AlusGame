@@ -8,6 +8,7 @@ import { ModeScene } from './scenes/ModeScene';
 import { RaceScene } from './scenes/RaceScene';
 import { TitleScene } from './scenes/TitleScene';
 import { TracksScene } from './scenes/TracksScene';
+import { TuningScene } from './scenes/TuningScene';
 import { FONT } from './theme';
 import { watchForUpdates } from './updates';
 
@@ -20,7 +21,7 @@ function start(): void {
     scale: { mode: Phaser.Scale.EXPAND, width: 1080, height: 1920 },
     // Kierowanie i hamulec to kilka palców naraz.
     input: { activePointers: 4 },
-    scene: [TitleScene, CreditsScene, ModeScene, CupScene, GarageScene, TracksScene, RaceScene, HudScene],
+    scene: [TitleScene, CreditsScene, ModeScene, CupScene, GarageScene, TuningScene, TracksScene, RaceScene, HudScene],
   });
   watchForUpdates((update) => game.registry.set('update', update));
 }
