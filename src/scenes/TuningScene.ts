@@ -5,7 +5,7 @@ import { sound } from '../racing/sound';
 import { itemTextures } from '../racing/textures';
 import { PAINTS, UPGRADE_PRICES, UPGRADES, type UpgradeId } from '../racing/tuning';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, onTap, restartOnResize } from '../ui';
+import { addBackground, addButton, addCoins, addText, onTap, restartOnResize } from '../ui';
 
 /** Ulepszanie i malowanie wybranego auta. */
 export class TuningScene extends Phaser.Scene {
@@ -24,8 +24,7 @@ export class TuningScene extends Phaser.Scene {
 
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('garage'), { height: 110 });
     addText(this, x, top + 5, 'Tuning', 100, { color: COLORS.title });
-    this.add.image(x + 370, top, 'item-coin').setScale(0.8);
-    addText(this, x + 412, top + 3, String(progress.coins), 60, { color: COLORS.title }).setOrigin(0, 0.5);
+    addCoins(this, x + 510, top, progress.coins);
 
     const carY = top + 330 + spare * 0.2;
     this.add.ellipse(x, carY - 15, 620, 280, 0xffffff, 0.12);

@@ -19,6 +19,12 @@ export function addBackground(scene: Phaser.Scene): void {
 }
 
 /** Dodaje napis i sam go tłumaczy, jeśli jest w słowniku. */
+/** Liczba monet wyrównana do prawej, żeby duże liczby nie wychodziły poza ekran. */
+export function addCoins(scene: Phaser.Scene, right: number, y: number, coins: number): void {
+  const count = addText(scene, right, y + 3, String(coins), 60, { color: COLORS.title }).setOrigin(1, 0.5);
+  scene.add.image(right - count.width - 42, y, 'item-coin').setScale(0.8);
+}
+
 export function addText(
   scene: Phaser.Scene,
   x: number,

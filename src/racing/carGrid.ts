@@ -3,7 +3,7 @@ import { COLORS } from '../theme';
 import { addButton, addText, onTap } from '../ui';
 import { drawCar, drawShadow, carModel } from './carModel';
 import { CARS, type CarSpec } from './cars';
-import { isOwned, myCar } from './progress';
+import { isOwned, myCar, progress } from './progress';
 import { itemTextures, paint } from './textures';
 
 const PICTURE = { width: 300, height: 230, scale: 1.7 };
@@ -47,7 +47,7 @@ interface GridOptions {
   onPick: (model: CarSpec) => void;
 }
 
-/** Wszystkie auta naraz. Przy niekupionych jest cena. */
+/** Wszystkie auta naraz. Przy niekupionych jest cena, a przy nagrodzie liczba wygranych. */
 export function addCarGrid(scene: Phaser.Scene, { x, top, width, height, columns, selected, locked, onPick }: GridOptions): void {
   itemTextures(scene);
   const cell = { width: width / columns, height: height / Math.ceil(CARS.length / columns) };
@@ -66,7 +66,8 @@ export function addCarGrid(scene: Phaser.Scene, { x, top, width, height, columns
     if (!owned) {
       picture.setAlpha(locked ? 0.6 : 0.3);
       const color = isSelected ? COLORS.titleOutline : COLORS.title;
-      parts.push(scene.add.image(-24, h / 2 - 24, 'item-coin').setScale(0.4), addText(scene, 0, h / 2 - 22, String(model.price), 34, { color }).setOrigin(0, 0.5));
+      const [icon, label] = model.wins ? ['item-trophy', `${progress.streak}/${model.wins}`] : ['item-coin', String(model.price)];
+      parts.push(scene.add.image(-24, h / 2 - 24, icon).setScale(0.4), addText(scene, 0, h / 2 - 22, label, 34, { color }).setOrigin(0, 0.5));
     }
     const left = x - width / 2 + (i % columns) * cell.width;
     const box = scene.add.container(left + cell.width / 2, top + (Math.floor(i / columns) + 0.5) * cell.height, parts);

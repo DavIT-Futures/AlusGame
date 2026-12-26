@@ -2,7 +2,8 @@ import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
-import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
+import { CARS, type CarSpec } from '../racing/cars';
+import { breakStreak, changeTrack, clock, isOwned, progress, shownSpeed } from '../racing/progress';
 import { hasWeapon, HOT, LAPS, RELOAD, type Car, type Weapon, type World } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize } from '../ui';
@@ -369,19 +370,27 @@ export class HudScene extends Phaser.Scene {
   }
 
   private addPauseMenu(): void {
-    const { x, top } = this.addPanel('Pauza', 880);
+    // Wyjście w trakcie wyścigu mistrzostw kasuje serię wygranych, więc menu o tym uprzedza.
+    const atStake = progress.mode === 'cup' && this.race.world.time > 0 ? progress.streak : 0;
+    const panelHeight = atStake ? 950 : 880;
+    const { x, top } = this.addPanel('Pauza', panelHeight);
     const toggleSound = () => {
       sound.toggle();
       this.scene.restart();
     };
     addButton(this, x, top + 300, 760, 'Jedź dalej', () => this.resume(), { height: 160, fontSize: 76, primary: true });
     addButton(this, x, top + 480, 760, progress.muted ? 'Włącz dźwięk' : 'Wycisz dźwięk', toggleSound);
-    addButton(this, x, top + 630, 760, 'Od nowa', () => this.race.scene.restart());
-    addButton(this, x, top + 780, 760, progress.mode === 'duel' ? 'Zmień auta' : 'Garaż', () => this.race.scene.start(progress.mode === 'duel' ? 'duel' : 'garage'));
-    this.addHelp(top + 910);
+    const leave = (go: () => void) => () => {
+      if (this.race.world.time > 0) breakStreak();
+      go();
+    };
+    if (atStake) addText(this, x, top + 890, t('Wyjście przerwie serię wygranych: {count}', { count: atStake }), 44, { color: COLORS.title });
+    addButton(this, x, top + 630, 760, 'Od nowa', leave(() => this.race.scene.restart()));
+    addButton(this, x, top + 780, 760, progress.mode === 'duel' ? 'Zmień auta' : 'Garaż', leave(() => this.race.scene.start(progress.mode === 'duel' ? 'duel' : 'garage')));
+    this.addHelp(top + panelHeight + 30);
   }
 
-  protected addResult({ ending, place, time, coins, record, best, firstGhost }: RaceResult): void {
+  protected addResult({ ending, place, time, coins, record, best, firstGhost, reward }: RaceResult): void {
     const finished = ending === 'finish';
     const next = finished && progress.mode === 'single';
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : t('{place}. miejsce!', { place });
@@ -397,6 +406,7 @@ export class HudScene extends Phaser.Scene {
     if (finished && progress.mode === 'cup') {
       // W mistrzostwach ukończony wyścig już się liczy, więc nie da się go powtórzyć.
       addButton(this, x, top + 660, 760, 'Tabela', () => this.race.scene.start('cup'), main);
+      this.addStreak(x, top + 825, reward ?? null);
       return;
     }
     const again = () => this.race.scene.restart();
@@ -409,6 +419,13 @@ export class HudScene extends Phaser.Scene {
       addButton(this, x, top + 770, 760, 'Jeszcze raz', again);
     } else addButton(this, x, top + 600, 760, 'Jeszcze raz', again, main);
     addButton(this, x, top + (next ? 920 : 780), 760, 'Garaż', () => this.race.scene.start('garage'));
+  }
+
+  /** Ile wygranych z rzędu brakuje jeszcze do auta w nagrodę. */
+  private addStreak(x: number, y: number, reward: CarSpec | null): void {
+    const next = CARS.find((car) => car.wins && !isOwned(car));
+    if (reward) addText(this, x, y, t('Nagroda: {name}!\nCzeka w garażu.', { name: t(reward.name) }), 60, { color: COLORS.title });
+    else if (next) addText(this, x, y, t('Wygrane z rzędu: {count} z {wins}\nNagroda: {name}', { count: progress.streak, wins: next.wins!, name: t(next.name) }), 48);
   }
 
   /** Konfetti za pierwsze miejsce. */

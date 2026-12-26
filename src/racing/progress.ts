@@ -3,7 +3,7 @@ import { forgetGhosts } from './ghost';
 import { LEVELS, type Level } from './levels';
 import { customSpec, SLOTS, type CustomTrack } from './customTracks';
 import { TRACKS, type TrackSpec } from './track';
-import { PAINTS, tuned, type Tuning } from './tuning';
+import { PAINTS, tuned, UPGRADE_PRICES, type Tuning } from './tuning';
 
 /** Ustawienia z ekranu opcji. */
 export interface Settings {
@@ -32,6 +32,8 @@ interface Progress extends Settings {
   /** Auto drugiego gracza. */
   secondCar: string;
   cup: Cup | null;
+  /** Wygrane wyścigi mistrzostw z rzędu, także z kolejnych mistrzostw. */
+  streak: number;
   /** Kupione ulepszenia i wybrane kolory, osobno dla każdego auta. */
   tuning: Record<string, Tuning>;
   paint: Record<string, string>;
@@ -54,14 +56,27 @@ export const CUP_POINTS = [10, 6, 3, 1];
 
 const KEY = 'alusgame.wyscigi';
 
+/** Do wersji 1.19.0 odrzutowiec był na sprzedaż za 250 monet. Teraz trzeba go wygrać, więc wracają monety za auto i tuning. */
+function takeBackJet(saved: Partial<Progress>): void {
+  const jet = 'odrzutowiec';
+  if (saved.streak !== undefined || !saved.owned?.includes(jet)) return;
+  const upgrades = Object.values(saved.tuning?.[jet] ?? {});
+  const spent = upgrades.flatMap((level) => UPGRADE_PRICES.slice(0, level)).reduce((sum, price) => sum + price, 250);
+  saved.coins = (saved.coins ?? 0) + spent;
+  saved.owned = saved.owned.filter((id) => id !== jet);
+  delete saved.tuning?.[jet];
+}
+
 function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
-    mode: 'single', secondCar: CARS[1]!.id, cup: null, tuning: {}, paint: {}, planes: 0, custom: [],
+    mode: 'single', secondCar: CARS[1]!.id, cup: null, streak: 0, tuning: {}, paint: {}, planes: 0, custom: [],
     language: 'pl', units: 'kmh', tempo: 'normal', vibration: true, ghost: true,
   };
   try {
-    return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>;
+    takeBackJet(saved);
+    return { ...fresh, ...saved };
   } catch {
     return fresh;
   }
@@ -79,7 +94,7 @@ export function save(): void {
 
 const find = <T extends { id: string }>(list: readonly T[], id: string): T => list.find((x) => x.id === id) ?? list[0]!;
 
-export const isOwned = (car: CarSpec) => car.price === 0 || progress.owned.includes(car.id);
+export const isOwned = (car: CarSpec) => (car.price === 0 && !car.wins) || progress.owned.includes(car.id);
 /** Auto gracza z jego kolorem i ulepszeniami. */
 export function myCar(car: CarSpec): CarSpec {
   return tuned({ ...car, color: progress.paint[car.id] ?? car.color }, progress.tuning[car.id] ?? {});
@@ -129,13 +144,24 @@ export function startCup(level: Level): void {
   save();
 }
 
-/** Dopisuje punkty po wyścigu. Kolejność to numery aut: 0 to gracz, dalej rywale. */
-export function scoreCup(ranking: readonly number[]): void {
+/** Dopisuje punkty po wyścigu. Kolejność to numery aut: 0 to gracz, dalej rywale. Zwraca auto zdobyte w nagrodę. */
+export function scoreCup(ranking: readonly number[]): CarSpec | null {
   const { cup } = progress;
-  if (!cup || isCupOver(cup)) return;
+  if (!cup || isCupOver(cup)) return null;
   ranking.forEach((car, place) => (cup.points[car]! += CUP_POINTS[place] ?? 0));
   cup.race++;
   if (isCupOver(cup)) progress.coins += cupPrize(cup);
+  progress.streak = ranking[0] === 0 ? progress.streak + 1 : 0;
+  const reward = CARS.find((car) => car.wins && !isOwned(car) && progress.streak >= car.wins) ?? null;
+  if (reward) progress.owned.push(reward.id);
+  save();
+  return reward;
+}
+
+/** Rozbite auto, brak paliwa albo wyjście w trakcie wyścigu mistrzostw przerywa serię wygranych. */
+export function breakStreak(): void {
+  if (progress.mode !== 'cup' || !progress.streak) return;
+  progress.streak = 0;
   save();
 }
 
@@ -155,7 +181,7 @@ export const shownSpeed = (speed: number) => Math.round(speed * (progress.units 
 export const recordKey = () => `${chosenTrack().id}/${chosenLevel().id}`;
 
 export function buy(car: CarSpec): boolean {
-  if (isOwned(car) || progress.coins < car.price) return false;
+  if (isOwned(car) || car.wins || progress.coins < car.price) return false;
   progress.coins -= car.price;
   progress.owned.push(car.id);
   save();

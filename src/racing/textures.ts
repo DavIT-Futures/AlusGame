@@ -147,6 +147,19 @@ export function itemTextures(scene: Phaser.Scene): void {
     ctx.translate(55, 30);
     drawRocket(ctx);
   });
+  paint(scene, 'item-trophy', 90, 90, (ctx) => {
+    ctx.strokeStyle = '#e8a90c';
+    ctx.lineWidth = 7;
+    for (const x of [20, 70]) {
+      ctx.beginPath();
+      ctx.arc(x, 28, 13, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    box(ctx, '#e8a90c', 40, 48, 10, 24);
+    box(ctx, '#c98a00', 24, 70, 42, 13, 4);
+    box(ctx, '#ffc933', 22, 8, 46, 46, [4, 4, 23, 23]);
+    box(ctx, '#ffe38a', 29, 13, 8, 28, 4);
+  });
   const crown = (key: string, [dark, middle, bright, fruit]: [string, string, string, string]) =>
     paint(scene, key, 180, 230, (ctx) => {
       oval(ctx, 'rgba(0,0,0,0.25)', 98, 206, 62, 20);

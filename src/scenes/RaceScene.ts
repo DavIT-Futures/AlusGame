@@ -1,10 +1,10 @@
 import * as Phaser from 'phaser';
 import { keepScreenOn } from '../keepScreenOn';
-import { chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, TEMPO, tempo } from '../racing/progress';
+import { breakStreak, chosenCar, chosenLevel, chosenTrack, progress, recordKey, save, scoreCup, secondCar, TEMPO, tempo } from '../racing/progress';
 import { seededRandom } from '../racing/random';
 import { buzz, sound } from '../racing/sound';
 import { carModel, drawCar, drawShadow, type CarModel } from '../racing/carModel';
-import { CARS } from '../racing/cars';
+import { CARS, type CarSpec } from '../racing/cars';
 import { ghostAt, loadGhost, saveGhost, type Ghost, type GhostPlace } from '../racing/ghost';
 import { room, type RaceMessage } from '../online/room';
 import { LEVELS } from '../racing/levels';
@@ -51,6 +51,8 @@ export interface RaceResult {
   best: number | undefined;
   /** Pierwszy zapisany przejazd na tej trasie. */
   firstGhost: boolean;
+  /** Auto zdobyte w nagrodę za wygrane mistrzostw. */
+  reward?: CarSpec | null;
   /** Jak skończył się wyścig przez internet: left to wyjście drugiego gracza, a broken to zerwane połączenie. */
   online?: 'won' | 'lost' | 'draw' | 'left' | 'broken';
 }
@@ -677,13 +679,14 @@ export class RaceScene extends Phaser.Scene {
     // Zebrane monety zostają także po przegranej.
     progress.coins += prize + coins;
     save();
-    if (finished && progress.mode === 'cup') scoreCup(this.world.ranking().map((car) => this.world.cars.indexOf(car)));
+    if (!finished) breakStreak();
+    const reward = !finished || progress.mode !== 'cup' ? null : scoreCup(this.world.ranking().map((car) => this.world.cars.indexOf(car)));
 
     if (finished && place === 1) sound.win();
     else sound.lose();
     if (ending === 'crash') this.explode(player);
     this.time.delayedCall(1300, () => {
-      this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best, firstGhost };
+      this.result = { ending, place, time, coins: prize + coins, record, best: record ? time : best, firstGhost, reward };
       this.scene.get('hud').scene.restart();
     });
   }

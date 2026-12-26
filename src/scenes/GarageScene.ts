@@ -9,7 +9,7 @@ import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addText, formatTime, restartOnResize } from '../ui';
+import { addArrow, addBackground, addButton, addCoins, addText, formatTime, restartOnResize } from '../ui';
 
 /** Garaż: wybór auta, poziomu trudności i toru. */
 export class GarageScene extends Phaser.Scene {
@@ -39,7 +39,7 @@ export class GarageScene extends Phaser.Scene {
 
     addButton(this, x - 400, y + 85, 220, 'Wróć', () => this.scene.start(progress.mode === 'cup' ? 'cup' : 'mode'), { height: 110 });
     addText(this, x, y + 90, 'Garaż', 100, { color: COLORS.title });
-    this.addCoins(x + 400, y + 88);
+    addCoins(this, x + 510, y + 88, progress.coins);
 
     y += 150 + gap;
     this.addCar(x, y, cars);
@@ -55,11 +55,6 @@ export class GarageScene extends Phaser.Scene {
 
   private redraw(): void {
     this.scene.restart({ fresh: false });
-  }
-
-  private addCoins(x: number, y: number): void {
-    addText(this, x + 22, y + 3, String(progress.coins), 60, { color: COLORS.title }).setOrigin(0, 0.5);
-    this.add.image(x - 20, y, 'item-coin').setScale(0.8);
   }
 
   /** Oglądane auto z jego cechami, a pod nim wszystkie auta naraz. */
@@ -149,6 +144,11 @@ export class GarageScene extends Phaser.Scene {
     const spec = CARS[this.shown]!;
     if (isOwned(spec)) {
       addButton(this, x, y, 800, 'START!', () => this.scene.start('race'), { height: 180, fontSize: 100, primary: true });
+      return;
+    }
+    if (spec.wins) {
+      const label = t('Wygraj {wins} wyścigów mistrzostw z rzędu.\nMasz już {count} z {wins}.', { wins: spec.wins, count: progress.streak });
+      addButton(this, x, y, 1000, label, () => {}, { height: 180, fontSize: 50 }).setAlpha(0.85);
       return;
     }
     const missing = spec.price - progress.coins;
