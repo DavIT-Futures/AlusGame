@@ -37,7 +37,7 @@ npm run dev
 
 1. Zmień numer w `package.json` poleceniem `npm version 1.0.1 --no-git-tag-version`.
 2. Dopisz zmiany w sekcji „Co nowego" w `site/index.html`.
-3. Wyślij zmiany na `main`. GitHub sam zbuduje APK, utworzy wydanie i opublikuje stronę.
+3. Wyślij zmiany na `main`. GitHub sam opublikuje stronę z grą, a w tle zbuduje APK i utworzy wydanie.
 
 ## Aktualizacje na Androidzie
 

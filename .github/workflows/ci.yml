@@ -73,8 +73,8 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    # Strona linkuje do najnowszego APK, więc czeka, aż będzie gotowy.
-    needs: [site, android]
+    # Strona nie czeka na APK, który buduje się dłużej. Do tego czasu jej link prowadzi do poprzedniego APK.
+    needs: site
     runs-on: ubuntu-latest
     permissions:
       pages: write
