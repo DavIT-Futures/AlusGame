@@ -54,6 +54,8 @@ export class PlaneGame {
   private pilots: Pilot[] = [];
   private rockets: Rocket[] = [];
   private readonly fire: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** Drobny ślad za rakietą. */
+  private readonly trail: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly smoke: Phaser.GameObjects.Particles.ParticleEmitter;
   private score = 0;
   private started = false;
@@ -69,15 +71,22 @@ export class PlaneGame {
     this.lanes = [[Math.min(110, title - 190), title - 180], [title + 470, Math.max(title + 560, this.ground - 90)]];
     // Dym jest pod ogniem, więc powstaje pierwszy.
     this.smoke = scene.add
-      .particles(0, 0, 'puff', {
-        emitting: false, lifespan: { min: 700, max: 1300 }, speed: { min: 15, max: 90 }, gravityY: -90, rotate: { min: 0, max: 360 },
-        scale: { start: 0.8, end: 3 }, alpha: { start: 0.75, end: 0 }, tint: [0x23252c, 0x3a3d47, 0x565a66],
+      .particles(0, 0, 'smoke', {
+        emitting: false, lifespan: { min: 1100, max: 2000 }, speed: { min: 12, max: 75 }, gravityY: -55,
+        rotate: { onEmit: () => Phaser.Math.Between(0, 360), onUpdate: (particle, _key, life, value) => value + (particle.velocityX > 0 ? 1 : -1) * (1 - life) * 0.9 },
+        scale: { start: 0.45, end: 1.5, ease: 'Quad.easeOut' }, alpha: { start: 0.95, end: 0, ease: 'Quad.easeIn' }, color: [0x3b3b42, 0x55565e, 0x8a8c96, 0xb4b6c0],
+      })
+      .setDepth(DEPTH.smoke);
+    this.trail = scene.add
+      .particles(0, 0, 'smoke', {
+        emitting: false, lifespan: 520, speed: { min: 5, max: 25 }, rotate: { min: 0, max: 360 },
+        scale: { start: 0.24, end: 0.5 }, alpha: { start: 0.9, end: 0 }, color: [0xffe08a, 0xff9a3d, 0xc9c9d2, 0xe6e6ee],
       })
       .setDepth(DEPTH.smoke);
     this.fire = scene.add
-      .particles(0, 0, 'puff', {
-        emitting: false, lifespan: { min: 260, max: 620 }, speed: { min: 20, max: 230 }, gravityY: -120,
-        scale: { start: 1.9, end: 0.3 }, alpha: { start: 1, end: 0.2 }, color: [0xfff6c8, 0xffc02e, 0xff7a1a, 0xd9341a, 0x4a1c14],
+      .particles(0, 0, 'flame', {
+        emitting: false, lifespan: { min: 320, max: 700 }, speed: { min: 20, max: 190 }, gravityY: -90, rotate: { min: 0, max: 360 },
+        scale: { start: 0.55, end: 1.15, ease: 'Quad.easeOut' }, alpha: { start: 1, end: 0, ease: 'Cubic.easeIn' }, color: [0xffffd0, 0xffd23e, 0xff8a1f, 0xd6391a, 0x4a2a26],
       })
       .setDepth(DEPTH.sky);
     this.label = addText(scene, width / 2, title + 385, this.message(), 52, { color: COLORS.title });
@@ -175,8 +184,8 @@ export class PlaneGame {
     image.rotation += Math.sign(plane.speed) * 2.6 * seconds;
     if (now > plane.nextSmoke) {
       plane.nextSmoke = now + 35;
-      this.smoke.emitParticleAt(image.x, image.y, 2);
-      this.fire.emitParticleAt(image.x - Math.sign(plane.speed) * 30, image.y, 3);
+      this.smoke.emitParticleAt(image.x, image.y, 1);
+      this.fire.emitParticleAt(image.x - Math.sign(plane.speed) * 25, image.y, 1);
     }
     if (image.y < this.ground) return;
     sound.crash(300);
@@ -236,8 +245,7 @@ export class PlaneGame {
     const now = this.scene.time.now;
     if (now > rocket.nextSmoke) {
       rocket.nextSmoke = now + 30;
-      this.fire.emitParticleAt(image.x - Math.cos(angle) * 60, image.y - Math.sin(angle) * 60, 1);
-      this.smoke.emitParticleAt(image.x - Math.cos(angle) * 85, image.y - Math.sin(angle) * 85, 1);
+      this.trail.emitParticleAt(image.x - Math.cos(angle) * 68, image.y - Math.sin(angle) * 68, 1);
     }
     const hit = this.started && [...this.planes, ...this.pilots].find((p) => canBeHit(p) && Math.hypot(p.image.x - image.x, p.image.y - image.y) < HIT);
     if (!hit && distance > move) return;
@@ -332,10 +340,21 @@ export class PlaneGame {
   /** Kula ognia, dym i lecące odłamki. */
   private explode(x: number, y: number, size: number, color: number): void {
     const { scene } = this;
-    const flash = scene.add.circle(x, y, 60 * size, 0xfff6c8).setDepth(DEPTH.sky);
-    scene.tweens.add({ targets: flash, scale: 1.9, alpha: 0, duration: 190, onComplete: () => flash.destroy() });
-    this.smoke.emitParticleAt(x, y, Math.round(12 * size));
-    this.fire.emitParticleAt(x, y, Math.round(30 * size));
+    const flash = scene.add.circle(x, y, 70 * size, 0xfffbe0).setDepth(DEPTH.sky);
+    scene.tweens.add({ targets: flash, scale: 1.7, alpha: 0, duration: 160, onComplete: () => flash.destroy() });
+    const wave = scene.add.circle(x, y, 60 * size).setStrokeStyle(12, 0xffe3a0, 0.9).setDepth(DEPTH.sky);
+    scene.tweens.add({ targets: wave, scale: 3.4, alpha: 0, duration: 380, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
+    // Najpierw ogień, a z niego wyrastają kłęby dymu.
+    const scatter = (emitter: Phaser.GameObjects.Particles.ParticleEmitter, count: number, reach: number) => {
+      for (let i = 0; i < count; i++) {
+        const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+        const distance = Math.sqrt(Math.random()) * reach * size;
+        emitter.emitParticleAt(x + Math.cos(angle) * distance, y + Math.sin(angle) * distance * 0.8, 1);
+      }
+    };
+    scatter(this.fire, Math.round(16 * size), 65);
+    scatter(this.smoke, Math.round(7 * size), 50);
+    scene.time.delayedCall(130, () => scatter(this.smoke, Math.round(8 * size), 85));
     for (let i = 0; i < 9 * size; i++) {
       const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
       const reach = Phaser.Math.Between(110, 260) * size;
@@ -349,11 +368,11 @@ export class PlaneGame {
   /** Wrak jeszcze chwilę płonie na ziemi. */
   private burnWreck(x: number, y: number): void {
     this.scene.time.addEvent({
-      delay: 70,
-      repeat: 24,
+      delay: 85,
+      repeat: 34,
       callback: () => {
         const spot = x + Phaser.Math.Between(-28, 28);
-        this.fire.emitParticleAt(spot, y, 1);
+        if (Math.random() < 0.7) this.fire.emitParticleAt(spot, y, 1);
         this.smoke.emitParticleAt(spot, y - 30, 1);
       },
     });

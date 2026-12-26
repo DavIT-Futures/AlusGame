@@ -13,6 +13,9 @@ const COUNTDOWN = 3;
 const TOUCH = 6;
 /** Od takiej temperatury silnik jest gorący, a przy 100 się przegrzewa. */
 export const HOT = 75;
+/** Jak szybko auto obraca się w powietrzu, w radianach na sekundę, i ile monet daje pełny obrót. */
+const SPIN_SPEED = 9;
+const SPIN_COINS = 3;
 /** Auto to dwa koła zderzeniowe: z przodu i z tyłu. */
 const CIRCLE_OFFSET = 32;
 const CIRCLE_RADIUS = 35;
@@ -52,6 +55,9 @@ export interface Car {
   flying: boolean;
   /** Czy ten lot jest na tyle wysoki, że gra już go ogłosiła. */
   jumped: boolean;
+  /** Tempo obracania w powietrzu i kąt, o jaki auto obróciło się w tym skoku. */
+  spinSpeed: number;
+  spin: number;
   vz: number;
   steer: number;
   fuel: number;
@@ -83,6 +89,7 @@ export interface Place {
 export type Ending = 'finish' | 'fuel' | 'crash';
 export type WorldEvent =
   | { type: 'beep' | 'go' | 'jump' | 'land' | 'respawn' | 'lap' | 'hot' | 'overheat'; x: number; y: number }
+  | { type: 'spin'; x: number; y: number; coins: number }
   | { type: 'hit'; x: number; y: number; power: number }
   | { type: 'item'; x: number; y: number; item: Item }
   | { type: 'end'; x: number; y: number; ending: Ending };
@@ -221,6 +228,7 @@ export class World {
     if (car.flying) {
       // W powietrzu silnik szybko stygnie.
       car.heat = Math.max(0, car.heat - 20 * STEP);
+      if (isPlayer && car.jumped) this.spinInAir(car, controls);
     } else {
       // Pod górę auto zwalnia, a z górki się rozpędza.
       const slope = (this.heightAt(car, 20) - this.heightAt(car, -20)) / 40;
@@ -260,6 +268,27 @@ export class World {
     car.y += car.vy * STEP;
     this.trackProgress(car);
     this.rescue(car, controls);
+  }
+
+  /** W powietrzu strzałki obracają auto. Po ich puszczeniu ustawia się ono samo w stronę lotu. */
+  private spinInAir(car: Car, controls: Controls): void {
+    const back = angleDiff(car.angle, Math.atan2(car.vy, car.vx));
+    const wanted = controls.steer ? controls.steer * SPIN_SPEED : back * 5;
+    car.spinSpeed += (wanted - car.spinSpeed) * Math.min(1, STEP * 8);
+    car.angle += car.spinSpeed * STEP;
+    car.spin += car.spinSpeed * STEP;
+  }
+
+  /** Pełny obrót przed lądowaniem to dodatkowe monety. Nie musi być idealnie równy. */
+  private finishSpin(car: Car): void {
+    const turns = Math.floor((Math.abs(car.spin) + 0.9) / (Math.PI * 2));
+    if (turns > 0 && this.ending === null) {
+      const coins = turns * SPIN_COINS;
+      this.coins += coins;
+      this.events.push({ type: 'spin', x: car.x, y: car.y, coins });
+    }
+    car.spin = 0;
+    car.spinSpeed = 0;
   }
 
   /** Silnik grzeje się od jazdy z pełną prędkością, a stygnie przy hamowaniu i w zakrętach. */
@@ -308,8 +337,10 @@ export class World {
       car.vz = Math.max(-600, Math.min(600, climb));
     }
     car.flying = car.z - car.ground > TOUCH;
-    if (!car.flying) car.jumped = false;
-    else if (!car.jumped && car.z - car.ground > 26) {
+    if (!car.flying) {
+      if (car.jumped) this.finishSpin(car);
+      car.jumped = false;
+    } else if (!car.jumped && car.z - car.ground > 26) {
       car.jumped = true;
       if (car === this.player) this.emit('jump', car);
     }
@@ -364,7 +395,7 @@ export class World {
 
   private respawn(car: Car): void {
     const spot = this.track.at(car.progress);
-    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, jumped: false, offset: 0, lostSince: null, stuckSince: null });
+    Object.assign(car, { x: spot.x, y: spot.y, vx: 0, vy: 0, vz: 0, flying: false, jumped: false, spinSpeed: 0, spin: 0, offset: 0, lostSince: null, stuckSince: null });
     car.angle = this.track.angleAt(car.progress);
     car.ground = this.heightAt(car);
     car.z = car.ground;
@@ -546,7 +577,7 @@ export class World {
     const spot = this.track.at(progress, offset);
     const angle = this.track.angleAt(progress);
     return {
-      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, vz: 0, steer: 0,
+      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, jumped: false, spinSpeed: 0, spin: 0, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, heat: 0, overheated: false, finishedAt: null,
       lane: offset, touching: new Set(), before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };

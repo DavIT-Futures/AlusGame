@@ -20,3 +20,4 @@ export const THEMES = {
   farma: theme({ ground: '#8fae3f', groundSpot: '#7f9d34', decor: 'hay' }),
   ksiezyc: theme({ gravity: 0.55, ground: '#a9adbb', groundSpot: '#9a9eae', decor: 'crater' }),
 } satisfies Record<string, Theme>;
+export type ThemeId = keyof typeof THEMES;

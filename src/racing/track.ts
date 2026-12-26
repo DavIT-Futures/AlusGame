@@ -21,6 +21,8 @@ export interface TrackSpec {
   points?: readonly [number, number][];
   /** Trasa z prostych i łuków: kolejne zakręty. Start jest na odcinku między pierwszym a drugim. */
   corners?: readonly Corner[];
+  /** Gotowa linia drogi z edytora. */
+  path?: readonly Point[];
   /** W którym miejscu odcinka startowego stoi linia startu, od 0 do 1. */
   start?: number;
 }
@@ -198,7 +200,8 @@ export function angleDiff(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
-function outline({ points, corners, start = 0.55 }: TrackSpec): Point[] {
+function outline({ path, points, corners, start = 0.55 }: TrackSpec): Point[] {
+  if (path) return [...path];
   if (points) return smoothLoop(points);
   return roundedLoop(corners ?? [], start);
 }
@@ -231,7 +234,7 @@ function roundedLoop(corners: readonly Corner[], start: number): Point[] {
 }
 
 /** Krzywa Catmulla-Roma przez wszystkie punkty pętli. */
-function smoothLoop(points: readonly [number, number][]): Point[] {
+export function smoothLoop(points: readonly [number, number][]): Point[] {
   const n = points.length;
   const result: Point[] = [];
   for (let i = 0; i < n; i++) {
@@ -250,7 +253,7 @@ function smoothLoop(points: readonly [number, number][]): Point[] {
   return result;
 }
 
-function resample(loop: Point[], step: number): { points: Point[]; total: number } {
+export function resample(loop: Point[], step: number): { points: Point[]; total: number } {
   const lengths = loop.map((p, i) => {
     const next = loop[(i + 1) % loop.length]!;
     return Math.hypot(next.x - p.x, next.y - p.y);

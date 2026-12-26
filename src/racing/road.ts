@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { heightAt, slopeWidth, VERGE, type Features } from './features';
+import { heightAt, sharedLength, slopeWidth, VERGE, type Features } from './features';
 import { project, shade, TILT, toCss, toNumber, TURN, type ScreenPoint } from './iso';
 import { seededRandom } from './random';
 import { paint, type Ctx } from './textures';
@@ -85,15 +85,21 @@ function buildStrips(track: Track, features: Features): Strip[] {
   const slopes: Strip[] = [];
   const roads: Strip[] = [];
 
+  const shared = features.crossings.map((at) => ({ at, reach: sharedLength(track, features.crossings, at) + 120 }));
   const near = (d: number, places: readonly number[], reach: number) => places.some((p) => Math.abs(d - p) < reach);
   /** Czy to miejsce leży na drugiej drodze skrzyżowania. Tam nie ma krawężnika. */
   const onOtherRoad = (d: number, offset: number) => {
-    if (!near(d, features.crossings, half * 2.5 + 120)) return false;
+    const crossing = shared.find(({ at, reach }) => Math.abs(at - d) < reach);
+    if (!crossing) return false;
     const p = track.at(d, offset);
-    return features.crossings.some((other) => {
-      if (Math.abs(other - d) < half * 2.5 + 120) return false;
-      const place = track.locate(p.x, p.y, other);
-      return Math.abs(place.offset) < half - 2 && Math.abs(place.distance - other) < 290;
+    return shared.some(({ at, reach }) => {
+      const [a, b] = [track.at(at), track.at(crossing.at)];
+      if (at === crossing.at || Math.hypot(a.x - b.x, a.y - b.y) > 60) return false;
+      for (let near = at - reach; near <= at + reach; near += 250) {
+        const place = track.locate(p.x, p.y, near);
+        if (Math.abs(place.offset) < half - 2 && Math.abs(place.distance - near) < 290) return true;
+      }
+      return false;
     });
   };
 

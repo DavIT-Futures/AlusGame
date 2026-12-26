@@ -32,6 +32,7 @@ export const SURFACES = {
   pyl: { name: 'Księżycowy pył', grip: 0.75, speed: 0.95, accel: 0.9, road: '#6d7286', specks: ['#8a90a5', '#535869'], rut: '#444958', paved: false, edge: '#4d5263', dust: '#d5d9e6' },
   zuzel: { name: 'Żużel', grip: 0.62, speed: 0.96, accel: 0.92, road: '#857370', specks: ['#a08c88', '#5c4b49'], rut: '#2a2020', paved: false, edge: '#241a1a', dust: '#8a6f69' },
 } satisfies Record<string, Surface>;
+export type SurfaceId = keyof typeof SURFACES;
 
 /** Jak dane auto radzi sobie na nawierzchni. Terenowe mniej tracą poza asfaltem. */
 export function handling(surface: Surface, spec: CarSpec): { grip: number; speed: number; accel: number } {

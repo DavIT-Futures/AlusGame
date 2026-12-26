@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { t } from '../i18n';
 import { CAR_GROUPS, CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { buy, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
+import { allTracks, buy, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
 import { addTurntable } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
@@ -145,7 +145,8 @@ export class GarageScene extends Phaser.Scene {
     const single = progress.mode === 'single';
     addTrackCard(this, x, top + 160, 460, spec, true, () => single && this.scene.start('tracks'));
     const change = (step: number) => () => {
-      progress.track = TRACKS[(TRACKS.indexOf(spec) + step + TRACKS.length) % TRACKS.length]!.id;
+      const tracks = allTracks();
+      progress.track = tracks[(tracks.indexOf(spec) + step + tracks.length) % tracks.length]!.id;
       save();
       this.redraw();
     };
@@ -154,7 +155,8 @@ export class GarageScene extends Phaser.Scene {
       this.addArrow(x + 400, top + 160, 1, change(1));
     }
     const record = progress.best[recordKey()];
-    const parts = [t('Trasa {number} z {all}', { number: TRACKS.indexOf(spec) + 1, all: TRACKS.length }), t(spec.surface.name)];
+    const number = TRACKS.indexOf(spec) + 1;
+    const parts = [number ? t('Trasa {number} z {all}', { number, all: TRACKS.length }) : t('Twoja trasa'), t(spec.surface.name)];
     if (record) parts.push(t('rekord {time}', { time: formatTime(clock(record)) }));
     addText(this, x, top + 365, parts.join(', '), 46);
   }

@@ -220,6 +220,16 @@ export function itemTextures(scene: Phaser.Scene): void {
     line('#7fd694', 5, [[72, 40], [72, 138]]);
     disc(ctx, '#ff6fb5', 80, 18, 11);
   });
+  // Kłęby dymu i ognia: obłoczki z cieniem u dołu i światłem u góry. Kolor nadaje im gra.
+  const billow = (key: string, [shadow, body, light]: [string, string, string]) =>
+    paint(scene, key, 120, 120, (ctx) => {
+      const lobes = [[38, 66, 27], [80, 70, 28], [60, 44, 30], [58, 80, 26], [84, 46, 20], [34, 42, 18]] as const;
+      for (const [x, y, r] of lobes) disc(ctx, shadow, x, y + 4, r + 3);
+      for (const [x, y, r] of lobes) disc(ctx, body, x, y, r - 1);
+      for (const [x, y, r] of lobes) disc(ctx, light, x - r * 0.22, y - r * 0.28, r * 0.55);
+    });
+  billow('smoke', ['#8e8e8e', '#c4c4c4', '#f2f2f2']);
+  billow('flame', ['#ffb08a', '#ffe0a8', '#ffffff']);
   paint(scene, 'puff', 64, 64, (ctx) => {
     const soft = ctx.createRadialGradient(32, 32, 4, 32, 32, 32);
     soft.addColorStop(0, 'rgba(255,255,255,0.9)');

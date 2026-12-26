@@ -31,8 +31,10 @@ const STEEPNESS = 0.135;
 export function findFeatures(track: Track): Features {
   const crossings = findCrossings(track);
   const { length } = track;
-  const { half, seed } = track.spec;
-  const nearCrossing = (from: number, to: number) => crossings.some((c) => c > from - half - 85 && c < to + half + 85);
+  const { seed } = track.spec;
+  // Im bardziej skośne skrzyżowanie, tym dłuższy kawałek drogi jest wspólny i musi być płaski.
+  const flat = crossings.map((c) => ({ c, reach: sharedLength(track, crossings, c) + 85 }));
+  const nearCrossing = (from: number, to: number) => flat.some(({ c, reach }) => c > from - reach && c < to + reach);
 
   const hills: Hill[] = [];
   let turn = seed % HILLS.length;
@@ -45,7 +47,9 @@ export function findFeatures(track: Track): Features {
     turn++;
     d += span - 20;
   }
-  return { crossings, banks: findBanks(track), hills };
+  // Na skrzyżowaniu droga musi być płaska.
+  const banks = findBanks(track).filter((bank) => !nearCrossing(bank.from, bank.to));
+  return { crossings, banks, hills };
 }
 
 /** Szerokość krawężnika lub pobocza, które leżą na wysokości drogi. */
@@ -93,6 +97,16 @@ function findCrossings(track: Track): number[] {
     }
   }
   return found.sort((a, b) => a - b).filter((d, i, all) => i === 0 || d - all[i - 1]! > step * 3);
+}
+
+/** Jak daleko od środka skrzyżowania obie drogi jeszcze na siebie nachodzą. */
+export function sharedLength(track: Track, crossings: readonly number[], crossing: number): number {
+  const { half } = track.spec;
+  const here = track.at(crossing);
+  const other = crossings.find((c) => c !== crossing && Math.hypot(track.at(c).x - here.x, track.at(c).y - here.y) < 60);
+  if (other === undefined) return half;
+  const angle = track.angleAt(crossing) - track.angleAt(other);
+  return Math.max(half, (half * (1 + Math.abs(Math.cos(angle)))) / Math.max(0.3, Math.abs(Math.sin(angle))));
 }
 
 /** Pochylone są zakręty ciasne i długie, na przykład nawroty o 180 stopni. */

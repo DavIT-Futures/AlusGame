@@ -15,7 +15,7 @@ export function addTrackCard(
   spec: TrackSpec,
   chosen: boolean,
   onPress: () => void,
-): void {
+): Phaser.GameObjects.Container {
   const color = (css: string) => Phaser.Display.Color.HexStringToColor(css);
   const { ground } = spec.theme;
   const { road } = spec.surface;
@@ -50,4 +50,5 @@ export function addTrackCard(
   name.setScale(Math.min(1, (width - 24) / name.width));
   const button = scene.add.container(x, y, [card, name]).setSize(width, HEIGHT).setInteractive();
   onTap(button, onPress);
+  return button;
 }

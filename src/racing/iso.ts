@@ -17,6 +17,11 @@ export function project(x: number, y: number, z = 0): ScreenPoint {
   return { x: (x - y) * DIAGONAL, y: (x + y) * DIAGONAL * TILT - z * RISE };
 }
 
+/** Odwrotność rzutu dla punktu na ziemi: z ekranu na mapę. */
+export function unproject(x: number, y: number): ScreenPoint {
+  return { x: (y / TILT + x) * DIAGONAL, y: (y / TILT - x) * DIAGONAL };
+}
+
 /** Rozjaśnia (powyżej 1) albo przyciemnia kolor. */
 export function shade(color: number, light: number): number {
   const channel = (shift: number) => Math.max(0, Math.min(255, Math.round(((color >> shift) & 255) * light)));
