@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { progress, save, type Settings } from '../racing/progress';
 import { buzz, sound } from '../racing/sound';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
 interface Choice<T> {
   label: string;
@@ -18,7 +18,7 @@ export class OptionsScene extends Phaser.Scene {
   create(): void {
     const { width, height } = this.scale;
     const x = width / 2;
-    const top = safeArea(this).top + 85;
+    const top = 85;
     addBackground(this);
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
     addText(this, x, top + 5, 'Opcje', 100, { color: COLORS.title });

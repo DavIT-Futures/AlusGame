@@ -5,7 +5,7 @@ import { sound } from '../racing/sound';
 import { changeTrack, clock, progress, shownSpeed } from '../racing/progress';
 import { HOT, LAPS, type Car, type World } from '../racing/world';
 import { COLORS } from '../theme';
-import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
+import { addButton, addText, formatTime, restartOnResize } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
 
 export type Pedal = 'left' | 'right' | 'brake';
@@ -34,7 +34,7 @@ export class HudScene extends Phaser.Scene {
   private bars!: Phaser.GameObjects.Graphics;
   private map!: Phaser.GameObjects.Graphics;
   private mapSpot = { x: 0, y: 0, scale: 1 };
-  protected top = 0;
+  protected readonly top = 24;
   private goUntil = 0;
   private hotUntil = 0;
   private shownLap = 1;
@@ -59,8 +59,6 @@ export class HudScene extends Phaser.Scene {
     this.lastLapUntil = 0;
     this.help = null;
     this.keys = (this.input.keyboard?.addKeys('LEFT,RIGHT,DOWN,A,D,S') ?? {}) as typeof this.keys;
-    const area = safeArea(this);
-    this.top = area.top + 24;
 
     this.addGauges();
     restartOnResize(this);
@@ -68,12 +66,12 @@ export class HudScene extends Phaser.Scene {
       this.addResult(this.race.result);
       return;
     }
-    this.addPedals(area.bottom);
+    this.addPedals();
     if (this.scene.isPaused('race') && !this.resumeIn) this.addPauseMenu();
     else this.addPauseButton();
 
     if (this.resumeIn) this.time.addEvent({ delay: 600, repeat: this.resumeIn - 1, callback: () => this.countResume() });
-    this.addFirstHelp(area.bottom);
+    this.addFirstHelp();
 
     // Po wyjściu z gry wyścig czeka na gracza.
     const hidden = () => this.pause();
@@ -86,9 +84,9 @@ export class HudScene extends Phaser.Scene {
   }
 
   /** Przy pierwszych wyścigach podpowiadamy, co jest czym. */
-  protected addFirstHelp(bottom: number): void {
+  protected addFirstHelp(): void {
     const isFirst = Object.keys(progress.best).length === 0;
-    if (this.race.world.time < 0 && isFirst && !this.scene.isPaused('race')) this.help = this.addHelp(this.scale.height - bottom - 730);
+    if (this.race.world.time < 0 && isFirst && !this.scene.isPaused('race')) this.help = this.addHelp(this.scale.height - 730);
   }
 
   override update(): void {
@@ -247,9 +245,9 @@ export class HudScene extends Phaser.Scene {
     this.message.setFontSize(text.length > 10 ? 105 : text.length === 1 ? 300 : 150);
   }
 
-  protected addPedals(bottom: number): void {
+  protected addPedals(): void {
     const { width, height } = this.scale;
-    const y = height - bottom - 330;
+    const y = height - 330;
     const add = (pedal: Pedal, x: number, w: number, color: number) => {
       const image = this.addPedal(pedal, x + w / 2, y + 140, w, 280, color);
       // Pole dotyku jest większe niż przycisk, żeby łatwo było trafić kciukiem.

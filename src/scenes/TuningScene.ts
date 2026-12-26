@@ -5,7 +5,7 @@ import { sound } from '../racing/sound';
 import { itemTextures } from '../racing/textures';
 import { PAINTS, UPGRADE_PRICES, UPGRADES, type UpgradeId } from '../racing/tuning';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, onTap, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, onTap, restartOnResize } from '../ui';
 
 /** Ulepszanie i malowanie wybranego auta. */
 export class TuningScene extends Phaser.Scene {
@@ -15,11 +15,10 @@ export class TuningScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    const area = safeArea(this);
     const x = width / 2;
-    const top = area.top + 85;
+    const top = 85;
     // Na wysokich ekranach wiersze są luźniejsze.
-    const spare = Math.max(0, height - area.top - area.bottom - 1880);
+    const spare = Math.max(0, height - 1880);
     itemTextures(this);
     addBackground(this);
 

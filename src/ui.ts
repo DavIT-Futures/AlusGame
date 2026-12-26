@@ -73,22 +73,6 @@ export function addArrow(scene: Phaser.Scene, x: number, y: number, step: number
   onTap(scene.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive(), onPress);
 }
 
-/** Miejsce zajęte przez pasek stanu, wycięcie na aparat i pasek nawigacji, w jednostkach gry. */
-export function safeArea(scene: Phaser.Scene): { top: number; bottom: number } {
-  const probe = document.createElement('div');
-  // Zmienne --safe-area-inset-* ustawia Capacitor na starszych wersjach WebView.
-  probe.style.cssText =
-    'position:fixed;visibility:hidden;' +
-    'padding-top:var(--safe-area-inset-top, env(safe-area-inset-top, 0px));' +
-    'padding-bottom:var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))';
-  document.body.append(probe);
-  const style = getComputedStyle(probe);
-  const ratio = scene.scale.height / (scene.game.canvas.clientHeight || scene.scale.height);
-  const area = { top: parseFloat(style.paddingTop) * ratio || 0, bottom: parseFloat(style.paddingBottom) * ratio || 0 };
-  probe.remove();
-  return area;
-}
-
 /** Po zmianie rozmiaru okna układa ekran od nowa. */
 export function restartOnResize(scene: Phaser.Scene): void {
   const relayout = () => scene.scene.restart();

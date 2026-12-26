@@ -7,7 +7,7 @@ import { addCarView } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
 /** Mistrzostwa: start, tabela między wyścigami i zakończenie. */
 export class CupScene extends Phaser.Scene {
@@ -23,7 +23,7 @@ export class CupScene extends Phaser.Scene {
 
   create(): void {
     const x = this.scale.width / 2;
-    const top = safeArea(this).top + 85;
+    const top = 85;
     itemTextures(this);
     addBackground(this);
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('mode'), { height: 110 });

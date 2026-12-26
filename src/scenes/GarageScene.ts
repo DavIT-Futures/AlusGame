@@ -8,7 +8,7 @@ import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
+import { addArrow, addBackground, addButton, addText, formatTime, restartOnResize } from '../ui';
 
 /** Garaż: wybór auta, poziomu trudności i toru. */
 export class GarageScene extends Phaser.Scene {
@@ -25,15 +25,14 @@ export class GarageScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    const area = safeArea(this);
     itemTextures(this);
     addBackground(this);
 
     const x = width / 2;
-    const free = Math.max(0, height - area.top - area.bottom - 1880);
+    const free = Math.max(0, height - 1880);
     // Wolne miejsce na wysokich ekranach dzielimy między części garażu.
     const gap = Math.min(70, free / 5);
-    let y = area.top + (free - gap * 4) / 2;
+    let y = (free - gap * 4) / 2;
 
     addButton(this, x - 400, y + 85, 220, 'Wróć', () => this.scene.start(progress.mode === 'cup' ? 'cup' : 'mode'), { height: 110 });
     addText(this, x, y + 90, 'Garaż', 100, { color: COLORS.title });

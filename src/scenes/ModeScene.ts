@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { isCupOver, progress, save } from '../racing/progress';
 import { TRACKS } from '../racing/track';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
 /** Wybór trybu: jeden wyścig, mistrzostwa, gra we dwóch albo edytor. */
 export class ModeScene extends Phaser.Scene {
@@ -14,7 +14,7 @@ export class ModeScene extends Phaser.Scene {
   create(): void {
     const { width, height } = this.scale;
     const x = width / 2;
-    const top = safeArea(this).top + 85;
+    const top = 85;
     addBackground(this);
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('title'), { height: 110 });
     addText(this, x, height * 0.17, 'Wyścigi', 150, { color: COLORS.title });

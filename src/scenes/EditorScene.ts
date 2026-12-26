@@ -6,7 +6,7 @@ import { forgetRecords, progress, save } from '../racing/progress';
 import { SURFACES, type SurfaceId } from '../racing/surfaces';
 import { THEMES, type ThemeId } from '../racing/themes';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, onTap, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, onTap, restartOnResize } from '../ui';
 
 const THEME_NAMES: Record<ThemeId, string> = {
   laka: 'Łąka', jesien: 'Jesień', farma: 'Farma', pustynia: 'Pustynia', plaza: 'Plaża', zima: 'Zima', miasto: 'Miasto', wulkan: 'Wulkan', ksiezyc: 'Księżyc',
@@ -51,9 +51,8 @@ export class EditorScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    const area = safeArea(this);
     const x = width / 2;
-    const top = area.top + 75;
+    const top = 75;
     this.grabbed = null;
     this.drawing = null;
     this.track = structuredClone(progress.custom[this.slot] ?? START);
@@ -67,9 +66,8 @@ export class EditorScene extends Phaser.Scene {
       });
     }
 
-    const bottom = height - area.bottom;
     const boardTop = top + 180;
-    const boardHeight = Math.min(1150, bottom - boardTop - 690);
+    const boardHeight = Math.min(1150, height - boardTop - 690);
     this.board = { x, y: boardTop + boardHeight / 2, width: 1040, height: boardHeight };
     const ground = Phaser.Display.Color.HexStringToColor(THEMES[this.track.theme].ground).color;
     this.add

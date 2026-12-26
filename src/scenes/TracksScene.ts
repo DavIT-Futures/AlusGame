@@ -3,7 +3,7 @@ import { chosenTrack, customTracks, progress, save } from '../racing/progress';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
 const COLUMNS = 4;
 
@@ -15,18 +15,17 @@ export class TracksScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    const area = safeArea(this);
     addBackground(this);
     const x = width / 2;
     const back = progress.mode === 'duel' ? 'duel' : 'garage';
-    const top = area.top + 85;
+    const top = 85;
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start(back), { height: 110 });
     addText(this, x + 40, top + 5, 'Wybierz trasę', 88, { color: COLORS.title });
 
     // Ostatni rząd to trasy z edytora.
     const mine = customTracks();
     const rows = Math.ceil((TRACKS.length + mine.length) / COLUMNS);
-    const rowHeight = Math.min(370, (height - area.bottom - top - 100) / rows);
+    const rowHeight = Math.min(370, (height - top - 100) / rows);
     const scale = Math.min(1, (rowHeight - 14) / 300);
     [...TRACKS, ...mine].forEach((spec, i) => {
       const cardX = x + ((i % COLUMNS) - (COLUMNS - 1) / 2) * 256;

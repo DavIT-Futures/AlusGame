@@ -6,7 +6,7 @@ import { LEVELS } from '../racing/levels';
 import { changeTrack, chosenCar, chosenLevel, chosenModel, chosenTrack, isOwned, progress, save, secondCar, secondModel } from '../racing/progress';
 import { addTrackCard } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addText, restartOnResize, safeArea } from '../ui';
+import { addArrow, addBackground, addButton, addText, restartOnResize } from '../ui';
 import { resetWins } from './DuelHudScene';
 
 /** Gra we dwóch: wybór aut, poziomu i trasy. */
@@ -17,15 +17,14 @@ export class DuelScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
-    const area = safeArea(this);
     const x = width / 2;
-    const top = area.top + 85;
+    const top = 85;
     addBackground(this);
     addButton(this, x - 400, top, 220, 'Wróć', () => this.scene.start('mode'), { height: 110 });
     addText(this, x + 60, top + 5, 'Gra we dwóch', 96, { color: COLORS.title });
 
     // Wolne miejsce na wysokich ekranach dzielimy między części.
-    const gap = Math.min(80, Math.max(0, height - area.top - area.bottom - 1880) / 5);
+    const gap = Math.min(80, Math.max(0, height - 1880) / 5);
     let y = top + 85 + gap;
     addText(this, x, y + 50, 'Połóżcie telefon między sobą.\nGracz 2 siada naprzeciwko.', 48);
     y += 130 + gap;

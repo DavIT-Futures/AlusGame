@@ -70,11 +70,10 @@ export class DuelHudScene extends HudScene {
     // Na połowie ekranu nie ma na to miejsca. Objaśnienia są w pauzie.
   }
 
-  protected override addPedals(bottom: number): void {
+  protected override addPedals(): void {
     const { width, height } = this.scale;
     for (const side of this.sides) {
-      const edge = height / 2 - (side.flipped ? this.top : bottom + 24);
-      const y = edge - 210;
+      const y = height / 2 - 234;
       const add = (pedal: Pedal, x: number, w: number, color: number) => {
         const image = this.addPedal(pedal, x + w / 2, y + 100, w, 200, color);
         side.box.add(image);
