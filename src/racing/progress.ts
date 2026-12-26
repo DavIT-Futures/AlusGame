@@ -18,6 +18,8 @@ interface Progress {
   /** Kupione ulepszenia i wybrane kolory, osobno dla każdego auta. */
   tuning: Record<string, Tuning>;
   paint: Record<string, string>;
+  /** Najwięcej samolotów zestrzelonych za jednym razem na ekranie tytułowym. */
+  planes: number;
 }
 
 /** Trwające lub skończone mistrzostwa: wszystkie trasy po kolei. */
@@ -36,7 +38,7 @@ const KEY = 'alusgame.wyscigi';
 function load(): Progress {
   const fresh: Progress = {
     coins: 0, owned: [], car: CARS[0]!.id, level: LEVELS[0]!.id, track: TRACKS[0]!.id, best: {}, muted: false,
-    mode: 'single', cup: null, tuning: {}, paint: {},
+    mode: 'single', cup: null, tuning: {}, paint: {}, planes: 0,
   };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Progress>) };

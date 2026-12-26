@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { project } from '../racing/iso';
 import { sound } from '../racing/sound';
 import { progress } from '../racing/progress';
-import { LAPS } from '../racing/world';
+import { LAPS, PACE } from '../racing/world';
 import { COLORS } from '../theme';
 import { addButton, addText, formatTime, restartOnResize, safeArea } from '../ui';
 import type { RaceResult, RaceScene } from './RaceScene';
@@ -223,7 +223,7 @@ export class HudScene extends Phaser.Scene {
     const title = ending === 'fuel' ? 'Brak paliwa!' : ending === 'crash' ? 'Auto zepsute!' : `${place}. miejsce!`;
     const { x, top } = this.addPanel(title, 920);
     const hint = ending === 'fuel' ? 'Zbieraj czerwone kanistry,\nzanim skończy się paliwo.' : 'Zbieraj zielone klucze\ni omijaj kamienie.';
-    const details = finished ? `Czas: ${formatTime(time)}${record ? '\nNowy rekord!' : ''}` : hint;
+    const details = finished ? `Czas: ${formatTime(time / PACE)}${record ? '\nNowy rekord!' : ''}` : hint;
     addText(this, x, top + 275, details, 56);
     this.add.image(x - 60, top + 430, 'item-coin');
     addText(this, x + 5, top + 433, `+${coins}`, 76, { color: COLORS.title }).setOrigin(0, 0.5);

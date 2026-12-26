@@ -9,6 +9,8 @@ import { angleDiff, type Track } from './track';
 export const LAPS = 3;
 const STEP = 1 / 60;
 const COUNTDOWN = 3;
+/** Ile razy szybciej niż w rzeczywistości toczy się wyścig. */
+export const PACE = 1.3;
 /** Auto to dwa koła zderzeniowe: z przodu i z tyłu. */
 const CIRCLE_OFFSET = 32;
 const CIRCLE_RADIUS = 35;
@@ -59,6 +61,16 @@ export interface Car {
   finishedAt: number | null;
   lane: number;
   touching: Set<Item>;
+  /** Położenie krok wcześniej, do płynnego rysowania między krokami. */
+  before: Place;
+}
+
+export interface Place {
+  x: number;
+  y: number;
+  z: number;
+  ground: number;
+  angle: number;
 }
 
 export type Ending = 'finish' | 'fuel' | 'crash';
@@ -142,7 +154,7 @@ export class World {
   update(seconds: number, controls: Controls): WorldEvent[] {
     this.events = [];
     // Po zacięciu telefonu nie nadrabiamy całej przerwy naraz.
-    this.leftover = Math.min(this.leftover + seconds, STEP * 6);
+    this.leftover = Math.min(this.leftover + seconds, STEP * 9);
     while (this.leftover >= STEP) {
       this.leftover -= STEP;
       this.step(controls);
@@ -150,7 +162,25 @@ export class World {
     return this.events;
   }
 
+  /** Gdzie auto widać teraz: między ostatnim a poprzednim krokiem. Ekran odświeża się w innym rytmie niż kroki. */
+  seen(car: Car): Place {
+    const t = this.leftover / STEP;
+    const { before } = car;
+    const between = (a: number, b: number) => a + (b - a) * t;
+    return {
+      x: between(before.x, car.x),
+      y: between(before.y, car.y),
+      z: between(before.z, car.z),
+      ground: between(before.ground, car.ground),
+      angle: before.angle + angleDiff(before.angle, car.angle) * t,
+    };
+  }
+
   private step(controls: Controls): void {
+    for (const car of this.cars) {
+      const { x, y, z, ground, angle } = car;
+      car.before = { x, y, z, ground, angle };
+    }
     const before = Math.ceil(this.time);
     this.time += STEP;
     if (this.time < 0) {
@@ -318,6 +348,7 @@ export class World {
     car.angle = this.track.angleAt(car.progress);
     car.ground = this.heightAt(car);
     car.z = car.ground;
+    car.before = { x: car.x, y: car.y, z: car.z, ground: car.ground, angle: car.angle };
     if (car === this.player) this.emit('respawn', car);
   }
 
@@ -493,10 +524,11 @@ export class World {
 
   private placeCar(spec: CarSpec, progress: number, offset: number): Car {
     const spot = this.track.at(progress, offset);
+    const angle = this.track.angleAt(progress);
     return {
-      spec, x: spot.x, y: spot.y, angle: this.track.angleAt(progress), vx: 0, vy: 0, z: 0, ground: 0, flying: false, vz: 0, steer: 0,
+      spec, x: spot.x, y: spot.y, angle, vx: 0, vy: 0, z: 0, ground: 0, flying: false, vz: 0, steer: 0,
       fuel: 100, health: 100, progress, offset, slipUntil: 0, lostSince: null, stuckSince: null, inDitch: false, finishedAt: null,
-      lane: offset, touching: new Set(),
+      lane: offset, touching: new Set(), before: { x: spot.x, y: spot.y, z: 0, ground: 0, angle },
     };
   }
 

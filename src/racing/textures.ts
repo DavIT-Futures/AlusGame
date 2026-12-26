@@ -102,9 +102,12 @@ export function itemTextures(scene: Phaser.Scene): void {
     disc(ctx, '#2a9d5c', 55, 60, 42);
     ctx.translate(55, 60);
     ctx.rotate(Math.PI / 4);
-    box(ctx, '#ffffff', -7, -20, 14, 50, 6);
-    disc(ctx, '#ffffff', 0, -20, 17);
-    box(ctx, '#2a9d5c', -6, -42, 12, 24);
+    // Klucz płaski z dwoma otwartymi końcami.
+    box(ctx, '#ffffff', -6, -22, 12, 44, 3);
+    for (const end of [-1, 1]) {
+      disc(ctx, '#ffffff', 0, end * 23, 14);
+      box(ctx, '#2a9d5c', -5, end * 31 - 11, 10, 22);
+    }
   });
   paint(scene, 'item-coin', 90, 90, (ctx) => {
     disc(ctx, '#c98a00', 45, 45, 38);

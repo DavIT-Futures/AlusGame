@@ -8,7 +8,7 @@ import { project, TILT } from '../racing/iso';
 import { addRoad } from '../racing/road';
 import { groundTexture, itemTextures, moundTexture } from '../racing/textures';
 import { Track, type Point } from '../racing/track';
-import { World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
+import { PACE, World, type Car, type Controls, type Item, type WorldEvent } from '../racing/world';
 import { addText } from '../ui';
 
 const ZOOM = 0.92;
@@ -39,6 +39,9 @@ interface CarImage {
   shadow: Phaser.GameObjects.Graphics;
   pitch: number;
   roll: number;
+  /** Wysokość z poprzedniej klatki i różnica, którą auto łagodnie nadrabia po wjechaniu na próg. */
+  z: number;
+  jolt: number;
 }
 
 /** Rysuje wyścig. Zasady jazdy są w racing/world.ts, a liczniki i przyciski w HudScene. */
@@ -79,7 +82,7 @@ export class RaceScene extends Phaser.Scene {
     this.drawTrack(track);
     this.addItems(track);
     for (const car of this.world.cars) {
-      this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0 });
+      this.carImages.set(car, { model: carModel(car.spec), shadow: this.add.graphics(), body: this.add.graphics(), pitch: 0, roll: 0, z: 0, jolt: 0 });
     }
     this.puffs = this.add
       .particles(0, 0, 'puff', { emitting: false, lifespan: 600, speed: { min: 10, max: 60 }, scale: { start: 0.5, end: 1.5 }, alpha: { start: 0.6, end: 0 } })
@@ -97,7 +100,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    const events = this.world.update(delta / 1000, this.controls);
+    const events = this.world.update((delta / 1000) * PACE, this.controls);
     for (const event of events) this.react(event);
     if (this.world.racing) sound.engine(Math.hypot(this.world.player.vx, this.world.player.vy));
     this.addSmoke();
@@ -155,11 +158,12 @@ export class RaceScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     // Tor zawsze stoi tak samo, a obraca się tylko auto. Kamera wybiega w stronę jazdy, żeby było widać drogę.
-    const ease = Math.min(1, seconds * 2);
+    const ease = Math.min(1, seconds * 2.6);
     const speed = project(player.vx / player.spec.speed, player.vy / player.spec.speed);
     this.look.x += (speed.x * LOOK_AHEAD.x - this.look.x) * ease;
     this.look.y += (speed.y * LOOK_AHEAD.y - this.look.y) * ease;
-    const center = project(player.x, player.y, player.z * 0.6);
+    const seen = this.world.seen(player);
+    const center = project(seen.x, seen.y, seen.z * 0.6);
     this.cameras.main
       .setOrigin(0.5, CENTER_Y)
       .setZoom(ZOOM)
@@ -176,20 +180,33 @@ export class RaceScene extends Phaser.Scene {
     const { world } = this;
     const speed = Math.hypot(car.vx, car.vy);
     // Auto pochyla się zgodnie z drogą, a w powietrzu zgodnie z torem lotu.
-    const pitch = car.flying ? Math.atan2(car.vz, Math.max(300, speed)) * 0.8 : Math.atan((world.heightAt(car, 40) - world.heightAt(car, -40)) / 80);
+    // Próg skoczni albo rowu nie liczy się jako pochyłość, bo auto kiwałoby się w miejscu.
+    const middle = world.heightAt(car);
+    const ground = (ahead: number, aside: number) => {
+      const height = world.heightAt(car, ahead, aside);
+      return Math.abs(height - middle) > 28 ? middle : height;
+    };
+    const pitch = car.flying ? Math.atan2(car.vz, Math.max(300, speed)) * 0.8 : Math.atan((ground(40, 0) - ground(-40, 0)) / 80);
     const lean = (car.steer * Math.min(1, speed / 700)) * 0.07;
-    const roll = car.flying ? 0 : -Math.atan((world.heightAt(car, 0, 30) - world.heightAt(car, 0, -30)) / 60) - lean;
+    const roll = car.flying ? 0 : -Math.atan((ground(0, 30) - ground(0, -30)) / 60) - lean;
     const ease = seconds === 0 ? 1 : Math.min(1, seconds * 14);
     image.pitch += (Math.max(-0.6, Math.min(0.6, pitch)) - image.pitch) * ease;
     image.roll += (roll - image.roll) * ease;
 
-    const depth = DEPTH.standing + project(car.x, car.y).y;
-    const body = project(car.x, car.y, car.z);
-    const shadow = project(car.x, car.y, car.ground);
+    const seen = world.seen(car);
+    const climb = seen.z - image.z;
+    const usual = speed * PACE * seconds * 0.8 + 3;
+    if (!car.flying && Math.abs(climb) > usual) image.jolt -= climb - Math.sign(climb) * usual;
+    image.jolt *= Math.exp(-seconds * 16);
+    image.z = seen.z;
+
+    const depth = DEPTH.standing + project(seen.x, seen.y).y;
+    const body = project(seen.x, seen.y, seen.z + image.jolt);
+    const shadow = project(seen.x, seen.y, seen.ground);
     image.body.clear().setPosition(body.x, body.y).setDepth(depth);
     image.shadow.clear().setPosition(shadow.x, shadow.y).setDepth(DEPTH.flat + 1);
-    drawShadow(image.shadow, { angle: car.angle });
-    drawCar(image.body, image.model, { angle: car.angle, pitch: image.pitch, roll: image.roll });
+    drawShadow(image.shadow, { angle: seen.angle });
+    drawCar(image.body, image.model, { angle: seen.angle, pitch: image.pitch, roll: image.roll });
   }
 
   /** Opony rysują ślady przy poślizgu w bok i przy ostrym hamowaniu gracza. */

@@ -6,6 +6,7 @@ import { addTurntable } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
 import { addTrackCard } from '../racing/trackCard';
+import { PACE } from '../racing/world';
 import { COLORS } from '../theme';
 import { addBackground, addButton, addText, formatTime, onTap, restartOnResize, safeArea } from '../ui';
 
@@ -153,7 +154,7 @@ export class GarageScene extends Phaser.Scene {
     }
     const record = progress.best[recordKey()];
     const parts = [`Trasa ${TRACKS.indexOf(spec) + 1} z ${TRACKS.length}`, spec.surface.name];
-    if (record) parts.push(`rekord ${formatTime(record)}`);
+    if (record) parts.push(`rekord ${formatTime(record / PACE)}`);
     addText(this, x, top + 365, parts.join(', '), 46);
   }
 
