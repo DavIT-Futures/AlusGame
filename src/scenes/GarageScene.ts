@@ -3,13 +3,13 @@ import { t } from '../i18n';
 import { addCarGrid } from '../racing/carGrid';
 import { CARS } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { buy, changeTrack, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
+import { buy, clock, chosenLevel, chosenModel, chosenTrack, isOwned, myCar, progress, recordKey, save } from '../racing/progress';
 import { addTurntable } from '../racing/carView';
 import { itemTextures } from '../racing/textures';
 import { TRACKS } from '../racing/track';
-import { addTrackCard } from '../racing/trackCard';
+import { addTrackCard, addTrackChooser } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addCoins, addText, formatTime, restartOnResize } from '../ui';
+import { addBackground, addButton, addCoins, addText, formatTime, restartOnResize } from '../ui';
 
 /** Garaż: wybór auta, poziomu trudności i toru. */
 export class GarageScene extends Phaser.Scene {
@@ -123,20 +123,15 @@ export class GarageScene extends Phaser.Scene {
 
   private addTracks(x: number, top: number): void {
     const spec = chosenTrack();
-    const single = progress.mode === 'single';
-    addTrackCard(this, x, top + 160, 460, spec, true, () => single && this.scene.start('tracks'));
-    const change = (step: number) => () => {
-      changeTrack(step);
-      this.redraw();
-    };
-    if (single) {
-      addArrow(this, x - 400, top + 160, -1, change(-1));
-      addArrow(this, x + 400, top + 160, 1, change(1));
+    const best = progress.best[recordKey()];
+    const record = best === undefined ? undefined : formatTime(clock(best));
+    if (progress.mode === 'single') {
+      addTrackChooser(this, x, top + 40, spec, record);
+      return;
     }
-    const record = progress.best[recordKey()];
-    const number = TRACKS.indexOf(spec) + 1;
-    const parts = [number ? t('Trasa {number} z {all}', { number, all: TRACKS.length }) : t('Twoja trasa'), t(spec.surface.name)];
-    if (record) parts.push(t('rekord {time}', { time: formatTime(clock(record)) }));
+    addTrackCard(this, x, top + 160, 460, spec, true, () => {});
+    const parts = [t('Trasa {number} z {all}', { number: TRACKS.indexOf(spec) + 1, all: TRACKS.length }), t(spec.surface.name)];
+    if (record) parts.push(t('rekord {time}', { time: record }));
     addText(this, x, top + 365, parts.join(', '), 46);
   }
 

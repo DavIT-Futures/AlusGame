@@ -4,10 +4,10 @@ import { openCarPicker } from '../racing/carGrid';
 import { addTurntable } from '../racing/carView';
 import type { CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
-import { changeTrack, chosenCar, chosenLevel, chosenModel, chosenTrack, progress, save, secondCar, secondModel } from '../racing/progress';
-import { addTrackCard } from '../racing/trackCard';
+import { chosenCar, chosenLevel, chosenModel, chosenTrack, progress, save, secondCar, secondModel } from '../racing/progress';
+import { addTrackChooser } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addText, restartOnResize } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 import { resetWins } from './DuelHudScene';
 
 /** Gra we dwóch: wybór aut, poziomu i trasy. */
@@ -42,14 +42,7 @@ export class DuelScene extends Phaser.Scene {
     });
     y += 170 + gap;
 
-    const track = chosenTrack();
-    addTrackCard(this, x, y + 160, 460, track, true, () => this.scene.start('tracks'));
-    const change = (step: number) => () => {
-      changeTrack(step);
-      this.redraw();
-    };
-    addArrow(this, x - 400, y + 160, -1, change(-1));
-    addArrow(this, x + 400, y + 160, 1, change(1));
+    addTrackChooser(this, x, y, chosenTrack());
     y += 350 + gap;
 
     const start = () => {

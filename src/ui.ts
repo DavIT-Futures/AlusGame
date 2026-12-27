@@ -18,13 +18,13 @@ export function addBackground(scene: Phaser.Scene): void {
     .fillRect(0, 0, width, height);
 }
 
-/** Dodaje napis i sam go tłumaczy, jeśli jest w słowniku. */
 /** Liczba monet wyrównana do prawej, żeby duże liczby nie wychodziły poza ekran. */
 export function addCoins(scene: Phaser.Scene, right: number, y: number, coins: number): void {
   const count = addText(scene, right, y + 3, String(coins), 60, { color: COLORS.title }).setOrigin(1, 0.5);
   scene.add.image(right - count.width - 42, y, 'item-coin').setScale(0.8);
 }
 
+/** Dodaje napis i sam go tłumaczy, jeśli jest w słowniku. */
 export function addText(
   scene: Phaser.Scene,
   x: number,
@@ -70,13 +70,6 @@ export function onTap(target: Phaser.GameObjects.Container, onPress: () => void)
     target.setScale(1);
     onPress();
   });
-}
-
-/** Okrągła strzałka do przeglądania aut i tras. */
-export function addArrow(scene: Phaser.Scene, x: number, y: number, step: number, onPress: () => void): void {
-  const back = scene.add.circle(0, 0, 78, COLORS.button).setStrokeStyle(6, COLORS.buttonBorder);
-  const arrow = scene.add.triangle(0, 0, step * 34, 0, step * -24, -40, step * -24, 40, 0xffffff).setOrigin(0);
-  onTap(scene.add.container(x, y, [back, arrow]).setSize(180, 260).setInteractive(), onPress);
 }
 
 /** Po zmianie rozmiaru okna układa ekran od nowa. */

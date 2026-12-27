@@ -1,8 +1,9 @@
 import * as Phaser from 'phaser';
+import { t } from '../i18n';
 import { COLORS } from '../theme';
-import { addText, onTap } from '../ui';
+import { addButton, addText, onTap } from '../ui';
 import { project } from './iso';
-import { Track, type TrackSpec } from './track';
+import { Track, TRACKS, type TrackSpec } from './track';
 
 const HEIGHT = 300;
 
@@ -51,4 +52,15 @@ export function addTrackCard(
   const button = scene.add.container(x, y, [card, name]).setSize(width, HEIGHT).setInteractive();
   onTap(button, onPress);
   return button;
+}
+
+/** Wybrana trasa, a obok jej opis i przycisk do siatki wszystkich map. Zajmuje 320 pikseli wysokości. */
+export function addTrackChooser(scene: Phaser.Scene, x: number, top: number, spec: TrackSpec, record?: string): void {
+  const open = () => scene.scene.start('tracks');
+  addTrackCard(scene, x - 285, top + 160, 460, spec, true, open);
+  addButton(scene, x + 245, top + 85, 540, 'Wybierz trasę', open, { height: 150, fontSize: 64 });
+  const number = TRACKS.indexOf(spec) + 1;
+  const lines = [number ? t('Trasa {number} z {all}', { number, all: TRACKS.length }) : t('Twoja trasa'), t(spec.surface.name)];
+  if (record) lines.push(t('rekord {time}', { time: record }));
+  addText(scene, x + 245, top + 245, lines.join('\n'), record ? 42 : 48);
 }

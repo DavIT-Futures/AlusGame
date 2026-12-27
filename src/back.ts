@@ -14,7 +14,7 @@ const PARENT: Record<string, () => string> = {
   duel: () => 'mode',
   garage: () => (progress.mode === 'cup' ? 'cup' : 'mode'),
   tuning: () => 'garage',
-  tracks: () => (progress.mode === 'duel' ? 'duel' : 'garage'),
+  tracks: () => (progress.mode === 'single' || progress.mode === 'cup' ? 'garage' : progress.mode),
 };
 
 /**

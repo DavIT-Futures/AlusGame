@@ -9,9 +9,9 @@ import type { CarSpec } from '../racing/cars';
 import { LEVELS } from '../racing/levels';
 import { chosenCar, chosenModel, progress, save } from '../racing/progress';
 import { TRACKS } from '../racing/track';
-import { addTrackCard } from '../racing/trackCard';
+import { addTrackCard, addTrackChooser } from '../racing/trackCard';
 import { COLORS } from '../theme';
-import { addArrow, addBackground, addButton, addText, restartOnResize } from '../ui';
+import { addBackground, addButton, addText, restartOnResize } from '../ui';
 
 /** Gra przez internet: zakładanie pokoju, wpisywanie kodu i wspólny wybór trasy. */
 export class OnlineScene extends Phaser.Scene {
@@ -137,13 +137,9 @@ export class OnlineScene extends Phaser.Scene {
     });
     y += 170 + gap;
 
-    const at = TRACKS.findIndex((track) => track.id === setup.track);
-    addTrackCard(this, x, y + 160, 460, TRACKS[at]!, true, () => {});
-    if (isHost) {
-      const change = (step: number) => () => room.changeSetup({ track: TRACKS[(at + step + TRACKS.length) % TRACKS.length]!.id });
-      addArrow(this, x - 400, y + 160, -1, change(-1));
-      addArrow(this, x + 400, y + 160, 1, change(1));
-    }
+    const track = TRACKS.find((spec) => spec.id === setup.track)!;
+    if (isHost) addTrackChooser(this, x, y, track);
+    else addTrackCard(this, x, y + 160, 460, track, true, () => {});
     y += 350 + gap;
 
     if (isHost) addButton(this, x, y + 110, 800, 'START!', () => room.start(), { height: 180, fontSize: 100, primary: true });
