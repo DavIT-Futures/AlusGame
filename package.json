@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host",
     "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types \"test/*.test.ts\"",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "site": "npm run build && node scripts/build-site.mjs",
