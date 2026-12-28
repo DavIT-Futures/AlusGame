@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { t } from './i18n';
+import { STUDIO_URL } from './links';
 import { COLORS, FONT } from './theme';
 
 interface ButtonOptions {
@@ -59,6 +60,13 @@ export function addButton(
   const button = scene.add.container(x, y, [background, text]).setSize(width, height).setInteractive();
   onTap(button, onPress);
   return button;
+}
+
+/** Dyskretna stopka z rokiem i linkiem do strony DavIT Futures. */
+export function addStudioLink(scene: Phaser.Scene, x: number, y: number, color: string): void {
+  const text = addText(scene, 0, 0, '© 2026 DavIT Futures', 38, { color }).setAlpha(0.75);
+  const link = scene.add.container(x, y, [text]).setSize(text.width + 80, 90).setInteractive();
+  onTap(link, () => window.open(STUDIO_URL, '_blank', 'noopener'));
 }
 
 /** Przycisk działa tylko wtedy, gdy dotknięcie zaczęło się na tym przycisku. */

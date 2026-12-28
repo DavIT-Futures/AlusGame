@@ -2,14 +2,16 @@ import { progress } from './racing/progress';
 
 /** Napisy gry po angielsku. Kluczem jest napis polski, a w klamrach są miejsca na liczby i nazwy. */
 const ENGLISH: Record<string, string> = {
-  // Ekran tytułowy, opcje i autor
+  // Ekran tytułowy, opcje i autorzy
   'Wyścigi': 'Racing',
   'Strona projektu': 'Project page',
-  'Autor': 'Author',
+  'Autorzy': 'Credits',
+  'Aluś i wujek Dawid': 'Aluś and Uncle Dawid',
+  'Współautor': 'Co-author',
   'Opcje': 'Options',
   'Wersja {version}': 'Version {version}',
   'Jest nowa wersja {version}! Dotknij': 'New version {version}! Tap here',
-  'Pomysł na grę': 'Game idea',
+  'Pomysły i autorzy': 'Ideas and authors',
   'Zestrzel samoloty i auto!': 'Shoot the planes and the car!',
   'Zestrzel samoloty i auto! Rekord: {best}': 'Shoot the planes and the car! Best: {best}',
   'Zestrzelone: {score}   Rekord: {best}': 'Hits: {score}   Best: {best}',

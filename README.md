@@ -1,10 +1,11 @@
 # Alus Game
 
-Gra, którą wymyśla Aluś. Pierwsza gra to Wyścigi: samochody widziane z ukosa, z pagórkami, garażem, tuningiem, przeszkodami, paliwem i uszkodzeniami.
+Gra, którą wymyślają Aluś i wujek Dawid. Pierwsza gra to Wyścigi: samochody widziane z ukosa, z pagórkami, garażem, tuningiem, przeszkodami, paliwem i uszkodzeniami.
 
 - **Strona projektu:** https://davit-futures.github.io/AlusGame/
 - **Aplikacja na Androida:** [najnowszy plik APK](https://github.com/DavIT-Futures/AlusGame/releases/latest/download/AlusGame.apk)
-- **Autor:** Aluś
+- **Pomysły i autorzy:** Aluś i wujek Dawid
+- **Współautor:** [DavIT Futures](https://davit.com.pl/)
 
 ## Uruchomienie na komputerze
 

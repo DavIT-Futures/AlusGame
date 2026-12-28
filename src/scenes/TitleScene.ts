@@ -5,7 +5,7 @@ import { PROJECT_URL } from '../links';
 import { TILT } from '../racing/iso';
 import { itemTextures } from '../racing/textures';
 import { COLORS, FONT } from '../theme';
-import { addBackground, addButton } from '../ui';
+import { addBackground, addButton, addStudioLink } from '../ui';
 import { PlaneGame } from './planes';
 import { TitleCar } from './titleCar';
 import { confirmStarted, type Update } from '../updates';
@@ -142,8 +142,10 @@ export class TitleScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const open = (url: string) => () => window.open(url, '_blank', 'noopener');
     addButton(this, width / 2 - 365, height - 320, 290, 'Opcje', () => this.scene.start('options'));
-    addButton(this, width / 2 - 55, height - 320, 290, 'Autor', () => this.scene.start('credits'));
+    addButton(this, width / 2 - 55, height - 320, 290, 'Autorzy', () => this.scene.start('credits'));
     addButton(this, width / 2 + 308, height - 320, 396, 'Strona projektu', open(PROJECT_URL), { fontSize: 46 });
+
+    addStudioLink(this, width / 2, height - 50, COLORS.titleOutline);
 
     const update = this.registry.get('update') as Update | undefined;
     if (update) {
@@ -151,7 +153,7 @@ export class TitleScene extends Phaser.Scene {
       return;
     }
     this.add
-      .text(width / 2, height - 190, t('Wersja {version}', { version }), {
+      .text(width / 2, height - 170, t('Wersja {version}', { version }), {
         fontFamily: FONT,
         fontSize: 48,
         fontStyle: 'bold',
